@@ -28,6 +28,8 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IScheduledTask, CollectionsTask>();
         serviceCollection.AddSingleton<SeerrService>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<SeerrService>());
+        serviceCollection.AddSingleton<RequestService>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<RequestService>());
         serviceCollection.AddSingleton<IScheduledTask, IdentityTask>();
         serviceCollection.AddSingleton<MetadataGapService>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<MetadataGapService>());

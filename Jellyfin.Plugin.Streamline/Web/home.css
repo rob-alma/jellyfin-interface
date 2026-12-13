@@ -2698,12 +2698,258 @@ html.sl-nav-on.sl-admin body:not(.dashboardDocument) .mainDrawer .sidebarHeader 
     color: #000;
 }
 
+.sl-dialog-save:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* ---- Requesting what isn't on Jellyfin (search) ------------------------------------------- */
+
+.sl-request-hint {
+    margin: 0.8em 0 0;
+    color: var(--sl-text-dim);
+    font-size: 0.85rem;
+}
+
+.sl-request-block {
+    margin: 2.2em var(--sl-gutter) 2rem;
+    padding-top: 1.4em;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sl-request-block .sl-row-title {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.sl-request-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4em 1em;
+}
+
+.sl-request-seerr {
+    color: var(--sl-accent);
+    font-size: 0.9rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.sl-request-seerr:hover,
+.sl-request-seerr:focus-visible {
+    text-decoration: underline;
+}
+
+.sl-request-sub {
+    margin: 0.2em 0 1em;
+    color: var(--sl-text-dim);
+    font-size: 0.9rem;
+}
+
+.sl-request-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 14px;
+}
+
+.sl-request-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sl-request-poster {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    aspect-ratio: 2 / 3;
+    border-radius: 8px;
+    background: var(--sl-surface);
+    color: var(--sl-text-dim);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sl-request-poster img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.sl-request-poster .material-icons {
+    font-size: 2.4rem;
+}
+
+.sl-request-card:hover .sl-request-poster,
+.sl-request-card:focus-visible .sl-request-poster {
+    transform: scale(1.03);
+    box-shadow: 0 0 0 2px var(--sl-accent);
+}
+
+.sl-request-badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    padding: 0.15em 0.55em;
+    border-radius: 4px;
+    background: var(--sl-accent);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.sl-request-badge[hidden] {
+    display: none;
+}
+
+.sl-request-title {
+    overflow: hidden;
+    margin-top: 0.45em;
+    font-size: 0.9rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.sl-request-meta {
+    color: var(--sl-text-dim);
+    font-size: 0.78rem;
+}
+
+.sl-request-dialog {
+    width: min(520px, 100%);
+    overflow-y: auto;
+}
+
+.sl-request-top {
+    display: flex;
+    gap: 14px;
+}
+
+.sl-request-dialog-poster {
+    flex: 0 0 auto;
+    width: 96px;
+    height: 144px;
+    border-radius: 6px;
+    object-fit: cover;
+}
+
+.sl-request-info {
+    min-width: 0;
+}
+
+.sl-request-overview {
+    display: -webkit-box;
+    overflow: hidden;
+    margin: 0;
+    color: var(--sl-text-dim);
+    font-size: 0.85rem;
+    line-height: 1.4;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+}
+
+.sl-request-note {
+    margin: 0.9em 0 0;
+    color: var(--sl-text-dim);
+    font-size: 0.85rem;
+}
+
+.sl-request-mail {
+    margin-top: 1em;
+}
+
+.sl-request-check {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+
+.sl-request-check input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--sl-accent);
+}
+
+.sl-request-email {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.6em;
+    padding: 0.6em 0.8em;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    background: #111;
+    color: #fff;
+    font: inherit;
+}
+
+.sl-request-email[hidden] {
+    display: none;
+}
+
+.sl-request-email:focus {
+    border-color: var(--sl-accent);
+    outline: none;
+}
+
+.sl-request-message {
+    margin: 0.9em 0 0;
+    font-size: 0.9rem;
+}
+
+.sl-request-message.is-error {
+    color: #ff8a80;
+}
+
+@media (max-width: 600px) {
+    .sl-request-grid {
+        grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+        gap: 10px;
+    }
+
+    .sl-request-dialog-poster {
+        width: 72px;
+        height: 108px;
+    }
+}
+
 
 /* ---- Older engines (Jellyfin Desktop 1.12 is Chromium 83) -------------------------------- */
 
 /* No aspect-ratio before Chromium 88: a spacer gives the same height; what's inside is
    positioned on top of it. No flex gap before 84: margins between cards in rows. */
 @supports not (aspect-ratio: 1 / 1) {
+    .sl-request-poster {
+        height: 0;
+        padding-top: 150%;
+    }
+
+    .sl-request-poster img {
+        position: absolute;
+        top: 0;
+        left: 0;
+    }
+
+    .sl-request-poster .material-icons {
+        position: absolute;
+        top: 45%;
+    }
+
     .sl-card-media::before {
         content: "";
         display: block;

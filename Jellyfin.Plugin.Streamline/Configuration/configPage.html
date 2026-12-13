@@ -193,6 +193,76 @@
                         <div id="SeerrStatus" class="fieldDescription"></div>
                     </div>
 
+                    <div class="verticalSection"><h3>Requests from search</h3></div>
+                    <p class="fieldDescription">When someone searches, titles that aren't on Jellyfin yet (from Seerr) are shown under the results with a Request button. The request is made in Seerr as that person (their linked account). They can tick "Email me when it's ready to watch" and get a one-time email once it's in Jellyfin.</p>
+
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="RequestsEnabled" data-field="RequestsEnabled" type="checkbox" is="emby-checkbox" />
+                            <span>Show titles to request in search</span>
+                        </label>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SeerrPublicUrl">Seerr's public address</label>
+                        <input id="SeerrPublicUrl" data-field="SeerrPublicUrl" type="text" is="emby-input" placeholder="https://seerr.example.com" />
+                        <div class="fieldDescription">For the "Open in Seerr" link. Empty: no link.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="JellyfinPublicUrl">Jellyfin's public address</label>
+                        <input id="JellyfinPublicUrl" data-field="JellyfinPublicUrl" type="text" is="emby-input" placeholder="https://jellyfin.example.com" />
+                        <div class="fieldDescription">For the "Watch on Jellyfin" button in the email.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SmtpHost">Mail server (SMTP)</label>
+                        <input id="SmtpHost" data-field="SmtpHost" type="text" is="emby-input" placeholder="smtp.example.com" />
+                        <div class="fieldDescription">Empty: no email option.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SmtpPort">Port</label>
+                        <input id="SmtpPort" data-field="SmtpPort" data-type="int" type="number" is="emby-input" min="1" max="65535" />
+                    </div>
+
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="SmtpUseSsl" data-field="SmtpUseSsl" type="checkbox" is="emby-checkbox" />
+                            <span>Use TLS (STARTTLS on port 587)</span>
+                        </label>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SmtpUsername">User name</label>
+                        <input id="SmtpUsername" data-field="SmtpUsername" type="text" is="emby-input" autocomplete="off" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SmtpPassword">Password</label>
+                        <input id="SmtpPassword" data-field="SmtpPassword" type="password" is="emby-input" autocomplete="off" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SmtpFrom">Sender address</label>
+                        <input id="SmtpFrom" data-field="SmtpFrom" type="text" is="emby-input" placeholder="jellyfin@example.com" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SmtpFromName">Sender name</label>
+                        <input id="SmtpFromName" data-field="SmtpFromName" type="text" is="emby-input" placeholder="Jellyfin" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MailTestTo">Send a test to</label>
+                        <input id="MailTestTo" type="email" is="emby-input" />
+                    </div>
+
+                    <div>
+                        <button is="emby-button" type="button" id="MailTestButton" class="raised emby-button"><span>Save and send a test email</span></button>
+                        <div id="MailStatus" class="fieldDescription"></div>
+                    </div>
+
                     <div class="verticalSection"><h3>Advanced</h3></div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
@@ -333,6 +403,20 @@
                     return ApiClient.updatePluginConfiguration(StreamlineConfig.pluginUniqueId, readForm(config));
                 }).then(function () {
                     return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Streamline/Admin/SeerrTest'), dataType: 'json' });
+                }).then(function (result) {
+                    status.textContent = result;
+                }).catch(function () {
+                    status.textContent = 'Test failed; check the server log.';
+                });
+            });
+
+            document.querySelector('#MailTestButton').addEventListener('click', function () {
+                var status = document.querySelector('#MailStatus');
+                status.textContent = 'Sending…';
+                ApiClient.getPluginConfiguration(StreamlineConfig.pluginUniqueId).then(function (config) {
+                    return ApiClient.updatePluginConfiguration(StreamlineConfig.pluginUniqueId, readForm(config));
+                }).then(function () {
+                    return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Streamline/Admin/MailTest', { to: document.querySelector('#MailTestTo').value }), dataType: 'json' });
                 }).then(function (result) {
                     status.textContent = result;
                 }).catch(function () {

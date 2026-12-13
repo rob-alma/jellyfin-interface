@@ -38,6 +38,7 @@ public sealed class StreamlineController : ControllerBase
     private readonly CollectionService _collections;
     private readonly GenreTasteService _genreTaste;
     private readonly ContinueWatchingService _continueWatching;
+    private readonly RequestService _requests;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamlineController"/> class.
@@ -56,6 +57,7 @@ public sealed class StreamlineController : ControllerBase
     /// <param name="trailerOverrides">Admins' trailer choices.</param>
     /// <param name="seasonTrailers">Trailers per season.</param>
     /// <param name="continueWatching">Titles taken out of Continue Watching.</param>
+    /// <param name="requests">Requesting through Seerr from search.</param>
     public StreamlineController(
         IUserManager userManager,
         ILibraryManager libraryManager,
@@ -70,8 +72,10 @@ public sealed class StreamlineController : ControllerBase
         GenreTasteService genreTaste,
         TrailerOverrides trailerOverrides,
         SeasonTrailerService seasonTrailers,
-        ContinueWatchingService continueWatching)
+        ContinueWatchingService continueWatching,
+        RequestService requests)
     {
+        _requests = requests;
         _continueWatching = continueWatching;
         _trailerOverrides = trailerOverrides;
         _seasonTrailers = seasonTrailers;
@@ -145,6 +149,9 @@ public sealed class StreamlineController : ControllerBase
             config.TrailersEnabled,
             RowItemLimit = Math.Clamp(config.RowItemLimit, 6, 50),
             HasSeerr = !string.IsNullOrWhiteSpace(config.SeerrUrl) && !string.IsNullOrWhiteSpace(config.SeerrApiKey),
+            Requests = RequestService.Enabled,
+            RequestMail = RequestService.Enabled && RequestService.CanMail,
+            SeerrPublicUrl = RequestService.Enabled ? config.SeerrPublicUrl : string.Empty,
             // Only admins get the User view's test user (and only while the test buttons are on).
             UserView = UserViewTarget()
         });
@@ -572,6 +579,86 @@ public sealed class StreamlineController : ControllerBase
         var result = await _seerr.TestAsync(cancellationToken).ConfigureAwait(false);
         await _seerr.SyncAsync(cancellationToken).ConfigureAwait(false);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Searches Seerr for movies and shows that aren't on the server, for the Request block under
+    /// search results.
+    /// </summary>
+    /// <param name="query">What was typed.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpGet("Requests/Search")]
+    [Authorize]
+    public async Task<ActionResult<IReadOnlyList<RequestCandidate>>> SearchRequests([FromQuery] string query, CancellationToken cancellationToken)
+    {
+        var user = CurrentUser();
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 200)
+        {
+            return Ok(Array.Empty<RequestCandidate>());
+        }
+
+        try
+        {
+            return Ok(await _requests.SearchAsync(user, query, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Ok(Array.Empty<RequestCandidate>());
+        }
+    }
+
+    /// <summary>
+    /// Requests a title in Seerr as the signed-in user (never someone else), optionally with an
+    /// email when it's on Jellyfin.
+    /// </summary>
+    /// <param name="body">What to request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpPost("Requests")]
+    [Authorize]
+    public async Task<ActionResult<RequestOutcome>> MakeRequest([FromBody] RequestBody body, CancellationToken cancellationToken)
+    {
+        var user = CurrentUser();
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            return Ok(await _requests.RequestAsync(user, body, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Ok(RequestOutcome.Fail("Seerr couldn't be reached. Try again later."));
+        }
+    }
+
+    /// <summary>
+    /// Gets the email address the signed-in user left last time, to fill in the box.
+    /// </summary>
+    [HttpGet("Requests/Email")]
+    [Authorize]
+    public async Task<ActionResult<object>> GetRequestEmail()
+    {
+        var user = CurrentUser();
+        return user is null ? Unauthorized() : Ok(new { Email = await _requests.GetEmail(user.Id).ConfigureAwait(false) });
+    }
+
+    /// <summary>
+    /// Sends a test email with the current settings.
+    /// </summary>
+    /// <param name="to">Where to.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpPost("Admin/MailTest")]
+    [Authorize(Policy = "RequiresElevation")]
+    public async Task<ActionResult<string>> TestMail([FromQuery] string to, CancellationToken cancellationToken)
+    {
+        return Ok(await _requests.TestMailAsync(to, cancellationToken).ConfigureAwait(false));
     }
 
     private Jellyfin.Database.Implementations.Entities.User? CurrentUser()

@@ -3829,6 +3829,241 @@
 
     // Search: one big field, genre shortcuts, results as posters (and people, if any match).
     // Before typing, what's popular here.
+    // ---- Requesting what isn't here (through Seerr) ----------------------------------------
+
+    const REQUEST_BADGES = { pending: "Requested", processing: "On its way", partial: "Partly here", available: "On its way" };
+
+    // Titles from Seerr (TMDb) that aren't on Jellyfin, as poster cards with a Request dialog.
+    async function requestBlock(term, nothingHere) {
+        const found = await getJson("Streamline/Requests/Search", { query: term }).catch(() => []);
+        if (!Array.isArray(found) || !found.length) {
+            return null;
+        }
+        const block = el("section", "sl-search-block sl-request-block");
+        const head = el("div", "sl-request-head");
+        head.appendChild(el("h2", "sl-row-title sl-search-heading", nothingHere ? "Not on Jellyfin yet? Request it" : "Not on Jellyfin yet"));
+        if (state.config.SeerrPublicUrl) {
+            const link = el("a", "sl-request-seerr", "Open in Seerr");
+            link.href = `${String(state.config.SeerrPublicUrl).replace(/\/+$/, "")}/search?query=${encodeURIComponent(term)}`;
+            link.target = "_blank";
+            link.rel = "noopener";
+            head.appendChild(link);
+        }
+        block.appendChild(head);
+        block.appendChild(el("p", "sl-request-sub", state.config.RequestMail
+            ? "Pick a title to request it. We can email you when it's ready to watch."
+            : "Pick a title to request it."));
+        const list = el("div", "sl-request-grid");
+        found.forEach((candidate) => list.appendChild(requestCard(candidate)));
+        block.appendChild(list);
+        return block;
+    }
+
+    function requestCard(candidate) {
+        const card = el("button", "sl-request-card");
+        card.type = "button";
+        card.setAttribute("aria-label", `Request ${candidate.Title}`);
+        const poster = el("span", "sl-request-poster");
+        if (candidate.Poster) {
+            const img = el("img");
+            img.src = candidate.Poster;
+            img.alt = "";
+            img.loading = "lazy";
+            poster.appendChild(img);
+        } else {
+            poster.appendChild(icon(candidate.MediaType === "tv" ? "tv" : "movie"));
+        }
+        const badge = el("span", "sl-request-badge");
+        poster.appendChild(badge);
+        card.appendChild(poster);
+        card.appendChild(el("span", "sl-request-title", candidate.Title));
+        card.appendChild(el("span", "sl-request-meta", [candidate.MediaType === "tv" ? "Show" : "Movie", candidate.Year].filter(Boolean).join(" · ")));
+        const refresh = () => {
+            const text = REQUEST_BADGES[candidate.Status] || "";
+            badge.textContent = text;
+            badge.hidden = !text;
+        };
+        refresh();
+        card.addEventListener("click", () => openRequestDialog(candidate, refresh));
+        return card;
+    }
+
+    async function openRequestDialog(candidate, onChange) {
+        if (document.querySelector(".sl-dialog")) {
+            return;
+        }
+        const requested = ["pending", "processing", "partial", "available"].includes(candidate.Status);
+        const canMail = !!state.config.RequestMail;
+        const overlay = el("div", "sl-dialog");
+        const panel = el("div", "sl-dialog-panel sl-request-dialog");
+        panel.setAttribute("role", "dialog");
+        panel.setAttribute("aria-modal", "true");
+        panel.setAttribute("aria-label", `Request ${candidate.Title}`);
+
+        const top = el("div", "sl-request-top");
+        if (candidate.Poster) {
+            const img = el("img", "sl-request-dialog-poster");
+            img.src = candidate.Poster;
+            img.alt = "";
+            top.appendChild(img);
+        }
+        const info = el("div", "sl-request-info");
+        info.appendChild(el("h2", "sl-dialog-title", candidate.Title));
+        info.appendChild(el("p", "sl-dialog-sub", [candidate.MediaType === "tv" ? "Show" : "Movie", candidate.Year].filter(Boolean).join(" · ")));
+        if (candidate.Overview) {
+            info.appendChild(el("p", "sl-request-overview", candidate.Overview));
+        }
+        top.appendChild(info);
+        panel.appendChild(top);
+
+        const note = candidate.Status === "partial"
+            ? "Part of this show is already on Jellyfin. Requesting asks for all of its seasons."
+            : requested
+                ? "This has already been requested and is on its way."
+                : candidate.MediaType === "tv" ? "This requests every season of the show." : "";
+        if (note) {
+            panel.appendChild(el("p", "sl-request-note", note));
+        }
+
+        let check = null;
+        let email = null;
+        if (canMail) {
+            const wrap = el("div", "sl-request-mail");
+            const label = el("label", "sl-request-check");
+            check = el("input");
+            check.type = "checkbox";
+            label.appendChild(check);
+            label.appendChild(el("span", null, "Email me when it's ready to watch"));
+            wrap.appendChild(label);
+            email = el("input", "sl-request-email");
+            email.type = "email";
+            email.placeholder = "you@example.com";
+            email.autocomplete = "email";
+            email.setAttribute("aria-label", "Email address");
+            wrap.appendChild(email);
+            if (candidate.Notifying) {
+                wrap.appendChild(el("p", "sl-request-note", "You'll already get an email for this one."));
+            }
+            panel.appendChild(wrap);
+            const sync = () => {
+                email.hidden = !check.checked;
+            };
+            check.addEventListener("change", () => {
+                sync();
+                if (check.checked) {
+                    email.focus({ preventScroll: true });
+                }
+            });
+            sync();
+            getJson("Streamline/Requests/Email").then((r) => {
+                if (r && r.Email && !email.value) {
+                    email.value = r.Email;
+                    // Ticked it before: ticked again by default.
+                    if (!candidate.Notifying) {
+                        check.checked = true;
+                        sync();
+                    }
+                }
+            }).catch(() => null);
+        }
+
+        const message = el("p", "sl-request-message");
+        message.hidden = true;
+        panel.appendChild(message);
+
+        const footer = el("div", "sl-dialog-footer");
+        const cancel = el("button", "sl-dialog-text", "Cancel");
+        cancel.type = "button";
+        footer.appendChild(cancel);
+        footer.appendChild(el("span", "sl-dialog-spacer"));
+        const go = el("button", "sl-dialog-save", requested ? "Email me" : "Request");
+        go.type = "button";
+        // Already requested and no mail to offer: nothing to do but close.
+        if (requested && !canMail && candidate.Status !== "partial") {
+            go.hidden = true;
+            cancel.textContent = "Close";
+        }
+        if (candidate.Status === "partial") {
+            go.textContent = "Request the rest";
+        }
+        footer.appendChild(go);
+        panel.appendChild(footer);
+        overlay.appendChild(panel);
+
+        const close = () => {
+            overlay.remove();
+            document.removeEventListener("keydown", onKey);
+        };
+        const onKey = (event) => {
+            if (event.key === "Escape") {
+                close();
+            }
+        };
+        const show = (text, ok) => {
+            message.textContent = text;
+            message.hidden = false;
+            message.classList.toggle("is-error", !ok);
+        };
+        if (requested && canMail && candidate.Status !== "partial") {
+            // Only the email is left to do; the button stays off until the box is ticked.
+            const toggle = () => {
+                go.disabled = !check.checked;
+            };
+            check.addEventListener("change", toggle);
+            toggle();
+        }
+
+        go.addEventListener("click", async () => {
+            const notify = !!(check && check.checked);
+            if (notify && !(email.value || "").includes("@")) {
+                show("Fill in your email address, or untick the box.", false);
+                email.focus({ preventScroll: true });
+                return;
+            }
+            go.disabled = true;
+            go.textContent = "Sending…";
+            let result = null;
+            try {
+                result = await ApiClient.ajax({
+                    type: "POST",
+                    url: ApiClient.getUrl("Streamline/Requests"),
+                    data: JSON.stringify({ MediaType: candidate.MediaType, TmdbId: candidate.TmdbId, Title: candidate.Title, Notify: notify, Email: notify ? email.value.trim() : null }),
+                    contentType: "application/json",
+                    dataType: "json"
+                });
+            } catch (e) {
+                result = null;
+            }
+            if (result && result.Ok) {
+                show(result.Message, true);
+                if (!requested || candidate.Status === "partial") {
+                    candidate.Status = "pending";
+                }
+                if (notify) {
+                    candidate.Notifying = true;
+                }
+                onChange();
+                go.hidden = true;
+                cancel.textContent = "Done";
+                cancel.classList.replace("sl-dialog-text", "sl-dialog-save");
+                cancel.focus({ preventScroll: true });
+            } else {
+                show((result && result.Message) || "Something went wrong. Try again later.", false);
+                go.disabled = false;
+                go.textContent = candidate.Status === "partial" ? "Request the rest" : requested ? "Email me" : "Request";
+            }
+        });
+        cancel.addEventListener("click", close);
+        overlay.addEventListener("click", (event) => {
+            if (event.target === overlay) {
+                close();
+            }
+        });
+        document.addEventListener("keydown", onKey);
+        document.body.appendChild(overlay);
+        (go.hidden ? cancel : go).focus({ preventScroll: true });
+    }
+
     function buildSearchPage(root, view) {
         root.classList.add("sl-root--no-hero", "sl-root--browse", "sl-root--search");
         const head = el("header", "sl-search-head");
@@ -3867,6 +4102,9 @@
             })
             .catch(() => { /* the main genres still match */ });
         head.appendChild(genres);
+        if (state.config.Requests) {
+            head.appendChild(el("p", "sl-request-hint", "Can't find something? Search for it: what isn't on Jellyfin yet shows up below the results, ready to request."));
+        }
 
         const results = el("div", "sl-search-results");
         root.appendChild(head);
@@ -4007,10 +4245,26 @@
             if (all.length) {
                 blocks.push(grid(blocks.length ? "Movies & Shows" : null, all));
             }
+            const nothingHere = !all.length;
             if (!blocks.length) {
-                blocks.push(el("p", "sl-empty", `Nothing found for \u201c${term}\u201d. Try another title, a name, a genre or a franchise.`));
+                blocks.push(el("p", "sl-empty", state.config.Requests
+                    ? `Nothing on Jellyfin for \u201c${term}\u201d.`
+                    : `Nothing found for \u201c${term}\u201d. Try another title, a name, a genre or a franchise.`));
             }
             results.replaceChildren(...blocks);
+
+            // What isn't here yet, from Seerr, under the results: one click to request it.
+            if (state.config.Requests && term.length >= 2) {
+                const block = await requestBlock(term, nothingHere).catch(() => null);
+                if (token !== run) {
+                    return;
+                }
+                if (block) {
+                    results.appendChild(block);
+                } else if (!blocks.some((b) => b.tagName !== "P")) {
+                    results.replaceChildren(el("p", "sl-empty", `Nothing found for \u201c${term}\u201d. Try another title, a name, a genre or a franchise.`));
+                }
+            }
         };
 
         input.addEventListener("input", () => {

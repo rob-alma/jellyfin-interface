@@ -154,4 +154,56 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool SeerrAddToWatchList { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether search shows titles that aren't on the server (from
+    /// Seerr), with a Request button and an optional "email me when it's here".
+    /// </summary>
+    public bool RequestsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets Seerr's address as people reach it (for the "Open in Seerr" link), e.g.
+    /// https://seerr.example.com. Empty: no link.
+    /// </summary>
+    public string SeerrPublicUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets Jellyfin's address as people reach it, for the link in the email.
+    /// </summary>
+    public string JellyfinPublicUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the mail server for "it's on Jellyfin" emails.
+    /// </summary>
+    public string SmtpHost { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the mail server's port (587 for STARTTLS).
+    /// </summary>
+    public int SmtpPort { get; set; } = 587;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to use TLS (STARTTLS on 587).
+    /// </summary>
+    public bool SmtpUseSsl { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the mail account's user name.
+    /// </summary>
+    public string SmtpUsername { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the mail account's password.
+    /// </summary>
+    public string SmtpPassword { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the sender address.
+    /// </summary>
+    public string SmtpFrom { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the sender name.
+    /// </summary>
+    public string SmtpFromName { get; set; } = "Jellyfin";
+
 }

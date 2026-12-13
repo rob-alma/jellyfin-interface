@@ -99,6 +99,15 @@ pages) with a streamlined, cinematic layout, in the style of the big streaming s
   polls Seerr's request list (every 10 minutes and right after new titles arrive) and matches the
   requester by their linked Jellyfin account (Jellyseerr) or user name. Each request is added once
   (removing it afterwards sticks), including requests made before Seerr was connected.
+- **Request from search**: when someone searches, titles that aren't on Jellyfin yet (from Seerr's
+  TMDb search) show up under the results as posters, with a hint under the search field. Clicking one
+  opens a Request dialog: the request is made in Seerr as that person (their linked Jellyfin account,
+  never someone else), all seasons for a show. Already requested titles are marked (Requested, On its
+  way, Partly here). With a mail server set, the dialog has **Email me when it's ready to watch**: one
+  email, sent by the plugin once the title is in Jellyfin (a show once Seerr sees episodes), with a
+  Watch on Jellyfin button. The address is remembered per user for next time. Seerr's own
+  notifications can only be switched on per user, not per request, which is why the plugin sends this
+  one itself. An "Open in Seerr" link goes to the same search in Seerr.
 - **Collections** (top bar and phone tab bar), in this order:
   1. **Featured**: Disney, Marvel (MCU and X-Men), DC (Batman, Superman and the rest), Pixar, Book
      Adaptations, Musicals, Best Picture Winners, Award-winning Shows (Emmy winners), Studio Ghibli,
@@ -188,6 +197,8 @@ The plugin adds a few endpoints under `/Streamline`:
 | `GET /Streamline/Collections` | signed in | the caller's collections, titles in release order |
 | `GET /Streamline/script`, `GET /Streamline/style` | none (loaded before sign-in) | the client script and stylesheet |
 | `GET /Streamline/Config` | signed in | the settings the client needs (nothing sensitive) |
+| `GET /Streamline/Requests/Search?query=`, `POST /Streamline/Requests`, `GET /Streamline/Requests/Email` | signed in | titles not on the server (from Seerr), request one as the caller (optionally with an email when it's here), the caller's remembered address |
+| `POST /Streamline/Admin/MailTest?to=` | admin | send a test email with the mail settings |
 
 Like any plugin that modifies the web client this way, it depends on jellyfin-web's markup
 (`#homeTab`, `#moviesTab`, `#seriesTab`, the `#/list` page), which isn't a stable plugin API. A future
@@ -209,6 +220,11 @@ load, no restart needed.
 | Phone preview and User view buttons (for testing on a desktop; User view is admins only, signs in as the chosen test account via Quick Connect) | off / none |
 | Genre rows | `Action, Drama, Crime, Fantasy, Adventure, Romance, Comedy` |
 | Titles per row | 20 |
+| Requests from search / Seerr's and Jellyfin's public addresses (for links) | on / empty |
+| Mail server, port, TLS, user name, password, sender address and name (empty: no email option) | empty, 587, on |
+
+The mail settings are stored in the plugin's configuration on the server only; the client never gets
+them (`/Streamline/Config` only says whether email is available).
 
 Ratings come from Jellyfin's metadata: the community rating (TMDb, or IMDb when the built-in OMDb
 provider is enabled for the library) and the critic rating (Rotten Tomatoes, OMDb only). Titles
