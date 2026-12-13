@@ -286,8 +286,81 @@
         return episodes && episodes.Items && episodes.Items.length ? episodes.Items[0] : null;
     }
 
+    // The web client's own playback manager. jellyfin-web doesn't put it on window, but its
+    // webpack runtime hands its module loader to any chunk pushed onto self.webpackChunk, and
+    // the playback manager's module is already loaded by then (the main bundle needs it).
+    let webPlayback;
+    function webPlaybackManager() {
+        if (webPlayback !== undefined) {
+            return webPlayback;
+        }
+        webPlayback = null;
+        try {
+            const chunks = self.webpackChunk;
+            if (!chunks || typeof chunks.push !== "function") {
+                return null;
+            }
+            let load = null;
+            chunks.push([[`streamline-${Date.now()}`], {}, (require) => {
+                load = require;
+            }]);
+            if (!load) {
+                return null;
+            }
+            const looksRight = (value) => !!value && typeof value.play === "function"
+                && typeof value.isPlayingVideo === "function" && typeof value.getCurrentPlayer === "function";
+            const fromModule = (id) => {
+                try {
+                    const exported = load(id);
+                    return exported ? Object.values(exported).find(looksRight) || null : null;
+                } catch (e) {
+                    return null;
+                }
+            };
+            // 39738 is its module in 10.11; other versions number it differently, so otherwise
+            // look for the one module that reports playback starts to the server.
+            webPlayback = fromModule(39738);
+            if (!webPlayback && load.m) {
+                for (const id of Object.keys(load.m)) {
+                    if (String(load.m[id]).includes("reportPlaybackStart")) {
+                        webPlayback = fromModule(id);
+                        if (webPlayback) {
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            webPlayback = null;
+        }
+        return webPlayback;
+    }
+
+    function startLocally(manager, target) {
+        const position = target.UserData && target.UserData.PlaybackPositionTicks;
+        return manager.play({
+            items: [Object.assign({ ServerId: ApiClient.serverId() }, target)],
+            startPositionTicks: position && !target.UserData.Played ? position : 0
+        });
+    }
+
     async function play(item) {
         closePreview(true);
+
+        // Start playback in this very click wherever possible: phones and tablets only let a
+        // video play with sound when that's started by a tap, and a play() that comes later
+        // (after a round trip to the server) is refused - the player then sits there unseen,
+        // because Jellyfin only opens its video screen once the video is actually playing.
+        const manager = webPlaybackManager();
+        if (manager && item.Type !== "Series") {
+            try {
+                await startLocally(manager, item);
+                return;
+            } catch (e) {
+                console.warn("[Streamline] The web player didn't start; trying the server instead.", e);
+            }
+        }
+
         try {
             const target = await resolvePlayable(item);
             if (!target) {
@@ -295,7 +368,16 @@
                 return;
             }
 
-            // There's no public handle on the web client's own playback manager, so ask the
+            if (manager) {
+                try {
+                    await startLocally(manager, target);
+                    return;
+                } catch (e) {
+                    console.warn("[Streamline] The web player didn't start; trying the server instead.", e);
+                }
+            }
+
+            // No handle on the web client's player (another client running this page): ask the
             // server to tell this very session to play - the same "remote control" message any
             // other client would send, which the web client and the mobile apps both handle.
             const sessions = await getJson("Sessions", { DeviceId: ApiClient.deviceId() });
