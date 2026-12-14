@@ -1,7 +1,7 @@
 ---
 name: "Streamline"
 guid: "d0c3935f-a1ab-430c-95ed-388ce83b1431"
-version: "0.22.1.0"
+version: "0.22.2.0"
 targetAbi: "10.11.0.0"
 framework: "net9.0"
 overview: "A streamlined, cinematic home screen"
@@ -17,6 +17,7 @@ artifacts:
 - "Jellyfin.Plugin.Streamline.dll"
 - "Newtonsoft.Json.dll"
 changelog: >
+  0.22.2: Continue Watching keeps up again: the next episode of a show you just finished is in the row, ordered by when you last watched (no longer behind every half-watched title, which could push it out of the row), and the row checks again shortly after you come back from the player and when you reopen the app.
   0.22.1: Play works again on phones and tablets: the Play buttons (banner, previews, Continue Watching) start the video in the tap itself, through Jellyfin's own player, instead of a detour via the server that mobile browsers refused to play with sound.
   0.22.0: Request from search: titles that aren't on Jellyfin yet (from Seerr) show up under the search results, with a Request button that makes the request in Seerr as you, and an optional "Email me when it's ready to watch" (one email when it's in Jellyfin; mail server set on the settings page). Already requested titles are marked, and there's an Open in Seerr link.
   0.21.2: Coming Soon only has new shows and new seasons again (a season that started in the last 90 days), not every running show. This Is Going To Hurt and Ratched are in Medical.

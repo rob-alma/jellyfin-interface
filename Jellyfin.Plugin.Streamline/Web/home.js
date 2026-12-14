@@ -1411,25 +1411,47 @@
         async continue() {
             const uid = userId();
             const common = { UserId: uid, Fields: ITEM_FIELDS, EnableImageTypes: IMAGE_TYPES, ImageTypeLimit: 1 };
-            const [resume, nextUp, hiddenIds] = await Promise.all([
+            const [resume, nextUp, recentlyPlayed, hiddenIds] = await Promise.all([
                 getJson("UserItems/Resume", Object.assign({ Limit: limit() + 20, MediaTypes: "Video" }, common)).catch(() => null),
                 getJson("Shows/NextUp", Object.assign({ Limit: limit() + 20, EnableResumable: false, EnableRewatching: false }, common)).catch(() => null),
+                // When each show was last watched, so its next episode can take its place by date.
+                getJson("Items", {
+                    UserId: uid,
+                    Recursive: true,
+                    IncludeItemTypes: "Episode",
+                    Filters: "IsPlayed",
+                    SortBy: "DatePlayed",
+                    SortOrder: "Descending",
+                    Limit: 300,
+                    EnableImages: false
+                }).catch(() => null),
                 getJson("Streamline/ContinueWatching/Hidden").catch(() => [])
             ]);
 
-            // One merged row, like on streaming services: half-watched things first, then the
-            // next episode of every show in progress that isn't already represented. Titles
-            // the person cleaned out stay out (until they play them again).
+            // One merged row, like on streaming services: half-watched things and the next
+            // episode of every show in progress, most recently watched first. Titles the person
+            // cleaned out stay out (until they play them again).
             const hidden = new Set(normalizeIds(hiddenIds));
             const shown = (item) => !hidden.has(normalizeIds([item.SeriesId || item.Id])[0]);
-            const items = ((resume && resume.Items) || []).filter(shown);
-            const seriesSeen = new Set(items.map((item) => item.SeriesId).filter(Boolean));
-            for (const item of ((nextUp && nextUp.Items) || []).filter(shown)) {
-                if (!seriesSeen.has(item.SeriesId)) {
-                    seriesSeen.add(item.SeriesId);
-                    items.push(item);
+            const playedAt = (item) => Date.parse((item.UserData && item.UserData.LastPlayedDate) || "") || 0;
+            const seriesPlayedAt = new Map();
+            for (const episode of (recentlyPlayed && recentlyPlayed.Items) || []) {
+                if (episode.SeriesId && !seriesPlayedAt.has(episode.SeriesId)) {
+                    seriesPlayedAt.set(episode.SeriesId, playedAt(episode));
                 }
             }
+
+            const entries = ((resume && resume.Items) || []).filter(shown).map((item, order) => ({ item, at: playedAt(item), order }));
+            const seriesSeen = new Set(entries.map((entry) => entry.item.SeriesId).filter(Boolean));
+            ((nextUp && nextUp.Items) || []).filter(shown).forEach((item, order) => {
+                if (!seriesSeen.has(item.SeriesId)) {
+                    seriesSeen.add(item.SeriesId);
+                    entries.push({ item, at: seriesPlayedAt.get(item.SeriesId) || 0, order: 1000 + order });
+                }
+            });
+            // Unknown dates keep Jellyfin's own order, after the dated ones.
+            entries.sort((a, b) => (b.at - a.at) || (a.order - b.order));
+            const items = entries.map((entry) => entry.item);
             const row = { key: "continue", title: "Continue Watching", items: items.slice(0, limit()), layout: "landscape", action: "play" };
             row.headerAction = { icon: "cleaning_services", label: "Clean up", hint: "Clean up Continue Watching", go: () => openContinueCleanup(row.items) };
             return [row];
@@ -2196,7 +2218,20 @@
         return section;
     }
 
+    // What a row shows, to skip rebuilding (and losing its scroll position) when nothing changed.
+    function rowsSignature(rows) {
+        return JSON.stringify(rows.map((row) => [row.key, (row.items || []).map((item) => {
+            const data = item.UserData || {};
+            return [item.Id, data.PlaybackPositionTicks || 0, !!data.Played, !!data.IsFavorite];
+        })]));
+    }
+
     function fillSlot(holder, rows) {
+        const signature = rowsSignature(rows);
+        if (holder.slSignature === signature) {
+            return;
+        }
+        holder.slSignature = signature;
         const visible = rows.filter((row) => row.items && row.items.length);
         if (!visible.length) {
             holder.replaceChildren();
@@ -2216,6 +2251,7 @@
             })
             .catch((error) => {
                 console.warn(`[Streamline] Row "${slot.key}" failed to load.`, error);
+                holder.slSignature = null;
                 holder.replaceChildren();
                 holder.hidden = true;
             });
@@ -2259,12 +2295,32 @@
         invalidate("watchlist");
         // Continue Watching and Watch List change from other pages (finishing an episode, adding
         // something from a details page), so re-fetch them every time their page is shown.
-        root.querySelectorAll(".sl-slot").forEach((holder) => {
-            const slot = holder.slSlot;
-            if (slot && slot.ttl === 0) {
-                fillFromSlot(holder, slot);
+        const refresh = () => {
+            if (!root.isConnected) {
+                return;
             }
-        });
+            root.querySelectorAll(".sl-slot").forEach((holder) => {
+                const slot = holder.slSlot;
+                if (slot && slot.ttl === 0) {
+                    fillFromSlot(holder, slot);
+                }
+            });
+        };
+        refresh();
+        // Straight back from the player the server may not have saved the finished episode yet
+        // (so its next one isn't up yet): look once more a little later. Rows only rebuild
+        // when something changed.
+        clearTimeout(root.slRefreshTimer);
+        root.slRefreshTimer = setTimeout(refresh, 4000);
+    }
+
+    // Coming back to an app that was in the background (closed after an episode, opened the
+    // next day) shows the page as it was: fetch what changed meanwhile.
+    function refreshShownRows() {
+        const root = state.root;
+        if (!document.hidden && root && root.isConnected && root.offsetParent !== null) {
+            refreshVolatileRows(root);
+        }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -5604,7 +5660,15 @@
             });
         });
 
-        document.addEventListener("visibilitychange", () => (document.hidden ? pauseHero("tab") : resumeHero("tab")));
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) {
+                pauseHero("tab");
+            } else {
+                resumeHero("tab");
+                refreshShownRows();
+            }
+        });
+        window.addEventListener("pageshow", (event) => event.persisted && refreshShownRows());
 
         scheduleCheck();
     }
