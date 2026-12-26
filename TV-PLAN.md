@@ -1,5 +1,8 @@
 # Streamline op de tv (Samsung + Hisense) — plan
 
+> **Begin elke sessie met Machteld te vragen:** Hisense-model + VIDAA-versie; staan de tv's in hetzelfde netwerk als de servers;
+> bij installeren: zij zet ontwikkelaarsmodus aan op de Samsung + eenmalig inloggen met Samsung-account (certificaat); Rob werkt Streamline bij bij release.
+
 Branch `tv-mode` (2026-12-26). Nog NIET getest, nog niet released.
 
 ## Gedaan (eerste opzet, home.js `initTv` + einde home.css)
