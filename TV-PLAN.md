@@ -54,3 +54,10 @@ Aanpak:
 2. Meten: speltijd tot eerste beeld en haperingen loggen (Playwright met Tizen/VIDAA-user-agent + sessie-info van de server).
 3. Server: transcode-segmentlengte/throttling bekijken; Jellyfin-instelling "AV1-codering toestaan" uit als (1) niet genoeg is.
 4. Samsung-schil: de Tizen-app kan HEVC/HDR direct afspelen (AVPlay); controleren dat Jellyfin dat herkent.
+
+## Stand 2026-12-26 (tweede sessie)
+- Samsung = **OLED 55S85D (2024, Tizen 8)** → installeren met Samsung-certificaat (gratis account, DUID). Hisense-model volgt.
+- Gedaan: AV1 verbergen op tv's in `early.js` (vóór Jellyfin zijn afspeelprofiel maakt); Tizen-mediatoetsen in `initTv`;
+  Samsung-schil in `tv-apps/samsung/` (config.xml, index.html met "server niet bereikbaar"-scherm, icoon, README met installatiestappen).
+- Alles nog ongetest; volgende stap blijft: tv-stand testen met Playwright (Tizen/VIDAA-UA), dan release, dan installeren op de S85D
+  (Machteld moet dan ontwikkelaarsmodus aanzetten en iemand moet inloggen voor het Samsung-certificaat).

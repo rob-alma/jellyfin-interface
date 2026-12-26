@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Thin Samsung (Tizen) shell around https://jellyfin.djgd.nl: everything (Jellyfin web, Streamline)
+     loads live from the server, so app updates come with every server/plugin update. Reinstall only
+     when this shell changes (name, icon, server address). -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://jellyfin.djgd.nl/tv" version="1.0.0" viewmodes="maximized">
+    <tizen:application id="DjgdJlfn01.Jellyfin" package="DjgdJlfn01" required_version="6.0"/>
+    <content src="index.html"/>
+    <name>Jellyfin djgd</name>
+    <icon src="icon.png"/>
+    <access origin="*" subdomains="true"/>
+    <tizen:allow-navigation>jellyfin.djgd.nl</tizen:allow-navigation>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/avplay"/>
+    <tizen:profile name="tv-samsung"/>
+    <tizen:setting screen-orientation="landscape" context-menu="enable" background-support="disable"
+                   encryption="disable" install-location="auto" hwkey-event="enable"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+</widget>

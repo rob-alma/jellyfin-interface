@@ -5806,6 +5806,22 @@
             // No storage: Streamline's own navigation still works.
         }
         window.addEventListener("keydown", tvKeydown, true);
+        // Samsung app (our thin Tizen shell): ask for the remote's media keys, which Tizen only
+        // delivers to apps that register them. Lives here so it updates with the plugin.
+        try {
+            if (window.tizen && window.tizen.tvinputdevice) {
+                ["MediaPlay", "MediaPause", "MediaPlayPause", "MediaStop", "MediaFastForward", "MediaRewind", "MediaTrackNext", "MediaTrackPrevious"]
+                    .forEach((key) => {
+                        try {
+                            window.tizen.tvinputdevice.registerKey(key);
+                        } catch (e) {
+                            // Not on this model.
+                        }
+                    });
+            }
+        } catch (e) {
+            // Not in the Samsung app.
+        }
         // Something focused from the start, so the first arrow press shows where you are.
         const focusFirst = () => {
             if (!document.activeElement || document.activeElement === document.body) {

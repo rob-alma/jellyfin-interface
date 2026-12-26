@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jellyfin</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101010; color: #eee;
+    font: 32px/1.4 sans-serif; display: flex; align-items: center; justify-content: center; text-align: center; }
+  #retry { margin-top: 32px; font-size: 28px; padding: 12px 36px; }
+</style>
+</head>
+<body>
+<div id="msg">Jellyfin wordt geladen…</div>
+<script>
+  // Opens the server's own web client (with Streamline, TV mode on). If the server can't be
+  // reached, say so and offer a retry instead of a blank screen.
+  var SERVER = "https://jellyfin.djgd.nl/web/?sltv=1#/home";
+  function go() {
+    var probe = new XMLHttpRequest();
+    probe.open("GET", "https://jellyfin.djgd.nl/System/Info/Public", true);
+    probe.timeout = 8000;
+    probe.onload = function () { window.location.replace(SERVER); };
+    probe.onerror = probe.ontimeout = function () {
+      document.getElementById("msg").innerHTML =
+        "De server is nu niet bereikbaar.<br><button id='retry'>Opnieuw proberen</button>";
+      var retry = document.getElementById("retry");
+      retry.focus();
+      retry.onclick = go;
+    };
+    probe.send();
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.keyCode === 10009) { try { tizen.application.getCurrentApplication().exit(); } catch (x) {} }
+  });
+  go();
+</script>
+</body>
+</html>
