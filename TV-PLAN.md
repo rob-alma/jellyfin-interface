@@ -39,4 +39,18 @@ Branch `tv-mode` (2026-12-26). Nog NIET getest, nog niet released.
    snelkoppeling naar de server, dus updatet vanzelf mee. Vragen: model/VIDAA-versie.
 
 ## Volgorde volgende sessie
-1 (testen tv-stand) → 2 → 3 (release, Rob werkt Streamline bij) → 4 Samsung-schil → 5 Hisense.
+1 (testen tv-stand) → afspelen (AV1 uit op tv) → 2 → 3 (release, Rob werkt Streamline bij) → 4 Samsung-schil → 5 Hisense.
+
+## Afspelen soepel maken (eis Machteld: in de Hisense-browser nu lang laden en soms haperen)
+Eerste blik in de serverlogs (.14, 2026-12-26):
+- De server is niet de rem: hij zet om met de Intel Arc A310 (QSV) op 10–35x realtime.
+- Wel opvallend: sommige web-sessies krijgen een omzetting naar **AV1** (av1_qsv), bijvoorbeeld Harry Potter op 26-12 rond 17:40.
+  Tv-browsers melden soms dat ze AV1 kunnen, maar decoderen dat dan in software → haperen. Verdachte nr. 1 voor de Hisense.
+  Nog niet bewezen dat dat de Hisense was: bij de volgende test kijken naar Dashboard → Activiteit / sessie-info (client, codec, reden omzetten).
+- Lang laden: mkv met omzetting (HLS) start trager dan direct afspelen.
+Aanpak:
+1. Op de tv (Streamline-JS bij `sl-tv`) de afspeelmogelijkheden vastzetten: H.264/HEVC, geen AV1, bitrate-limiet voor
+   tv (Jellyfin's "maximale streamingkwaliteit" per apparaat) → de server kiest iets wat de tv in hardware afspeelt.
+2. Meten: speltijd tot eerste beeld en haperingen loggen (Playwright met Tizen/VIDAA-user-agent + sessie-info van de server).
+3. Server: transcode-segmentlengte/throttling bekijken; Jellyfin-instelling "AV1-codering toestaan" uit als (1) niet genoeg is.
+4. Samsung-schil: de Tizen-app kan HEVC/HDR direct afspelen (AVPlay); controleren dat Jellyfin dat herkent.
