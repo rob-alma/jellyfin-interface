@@ -3551,3 +3551,31 @@ html.sl-nav-on body > .sl-back:focus-visible {
         margin-left: 0.35rem;
     }
 }
+
+/* ---- TV mode (html.sl-tv): remote control, seen from the couch ---- */
+html.sl-tv .sl-root :focus,
+html.sl-tv .skinHeader .sl-nav-link:focus,
+html.sl-tv .sl-dialog :focus {
+    outline: 4px solid #fff;
+    outline-offset: 3px;
+}
+html.sl-tv .sl-card {
+    transition: transform 0.15s ease;
+}
+html.sl-tv .sl-card:focus {
+    outline: none;
+    transform: scale(1.08);
+    z-index: 2;
+}
+html.sl-tv .sl-card:focus .sl-card-media {
+    box-shadow: 0 0 0 4px #fff, 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+html.sl-tv .sl-row-track {
+    padding-top: 14px;
+    padding-bottom: 14px;
+    scroll-behavior: auto;
+}
+html.sl-tv .sl-row-arrow,
+html.sl-tv .sl-phone-toggle {
+    display: none !important;
+}

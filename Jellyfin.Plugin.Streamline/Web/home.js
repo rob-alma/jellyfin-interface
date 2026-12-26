@@ -5607,7 +5607,220 @@
         button.replaceChildren(icon("desktop_windows"), el("span", null, "Back to desktop"));
     }
 
+    // ---------------------------------------------------------------------------------------
+    // TV mode: smart TVs (Samsung Tizen, LG webOS, Hisense VIDAA, Android TV) are driven with
+    // a remote's arrow keys and OK, not a mouse. On a TV this switches Jellyfin to its own TV
+    // layout (so its pages navigate with arrows too) and moves focus between Streamline's
+    // cards and buttons spatially. ?sltv=1 forces it on (remembered), ?sltv=0 off.
+    // UNTESTED on real TVs; see TV-PLAN.md.
+    // ---------------------------------------------------------------------------------------
+
+    const TV_KEY = "streamline-tv";
+    const TV_UA = /Tizen|Web0S|webOS|NetCast|VIDAA|Hisense|SMART-TV|SmartTV|HbbTV|Android TV|AFT[A-Z]|BRAVIA|CrKey|GoogleTV/i;
+
+    function detectTv() {
+        const param = new URLSearchParams(window.location.search).get("sltv");
+        if (param === "1" || param === "0") {
+            storageSet(TV_KEY, param);
+        }
+        const saved = storageGet(TV_KEY);
+        if (saved === "1" || saved === "0") {
+            return saved === "1";
+        }
+        return TV_UA.test(navigator.userAgent) || document.documentElement.classList.contains("layout-tv");
+    }
+
+    const TV_FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, [tabindex]:not([tabindex='-1'])";
+    const TV_BACK_KEYS = new Set(["Backspace", "BrowserBack", "GoBack", "Escape"]);
+    const TV_BACK_CODES = new Set([10009, 461, 8, 27]);
+
+    function tvCandidates() {
+        const scope = document.querySelector(".sl-dialog") || document;
+        const roots = scope === document
+            ? Array.from(document.querySelectorAll(".sl-root, .skinHeader, .sl-tabbar"))
+            : [scope];
+        const out = [];
+        roots.forEach((root) => root.querySelectorAll(TV_FOCUSABLE).forEach((node) => {
+            if (node.hidden || node.closest("[hidden], [aria-hidden='true']")) {
+                return;
+            }
+            const rect = node.getBoundingClientRect();
+            if (rect.width < 4 || rect.height < 4) {
+                return;
+            }
+            const style = window.getComputedStyle(node);
+            if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") {
+                return;
+            }
+            out.push(node);
+        }));
+        return out;
+    }
+
+    // Spatial move: the nearest candidate in the pressed direction, weighing distance along the
+    // direction lightly and sideways offset heavily, so a row keeps its line.
+    function tvMove(direction) {
+        const current = document.activeElement;
+        const candidates = tvCandidates();
+        if (!candidates.length) {
+            return false;
+        }
+        if (!current || current === document.body || !candidates.includes(current)) {
+            const first = candidates.find((node) => node.closest(".sl-root")) || candidates[0];
+            tvFocus(first);
+            return true;
+        }
+        const from = current.getBoundingClientRect();
+        const fx = from.left + from.width / 2;
+        const fy = from.top + from.height / 2;
+        const sameTrack = current.closest(".sl-row-track");
+        let best = null;
+        let bestScore = Infinity;
+        candidates.forEach((node) => {
+            if (node === current) {
+                return;
+            }
+            const rect = node.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            let along;
+            let side;
+            if (direction === "left" || direction === "right") {
+                along = direction === "right" ? rect.left - from.right : from.left - rect.right;
+                along = Math.max(along, direction === "right" ? x - fx : fx - x) > 0 ? Math.max(0, along) : -1;
+                side = Math.abs(y - fy);
+                // Inside a row, stay in that row.
+                if (sameTrack && node.closest(".sl-row-track") !== sameTrack && side < from.height / 2) {
+                    side += 1000;
+                }
+            } else {
+                along = direction === "down" ? rect.top - from.bottom : from.top - rect.bottom;
+                along = (direction === "down" ? y - fy : fy - y) > 0 ? Math.max(0, along) : -1;
+                side = Math.abs(x - fx);
+                // Going to another row: prefer its first visible card over a far-off one.
+                if (node.closest(".sl-row-track")) {
+                    side = Math.min(side, Math.abs(rect.left - Math.max(from.left, 0)));
+                }
+            }
+            if (along < 0) {
+                return;
+            }
+            const score = along + side * 3;
+            if (score < bestScore) {
+                bestScore = score;
+                best = node;
+            }
+        });
+        if (best) {
+            tvFocus(best);
+            return true;
+        }
+        return false;
+    }
+
+    function tvFocus(node) {
+        node.focus({ preventScroll: true });
+        const track = node.closest(".sl-row-track");
+        if (track) {
+            const rect = node.getBoundingClientRect();
+            const box = track.getBoundingClientRect();
+            const pad = 48;
+            if (rect.left < box.left + pad) {
+                track.scrollBy({ left: rect.left - box.left - pad });
+            } else if (rect.right > box.right - pad) {
+                track.scrollBy({ left: rect.right - box.right + pad });
+            }
+        }
+        const rect = node.getBoundingClientRect();
+        const top = window.innerHeight * 0.22;
+        const bottom = window.innerHeight * 0.85;
+        if (rect.top < top || rect.bottom > bottom) {
+            const scroller = (state.view && state.view.container && state.view.container.scrollHeight > state.view.container.clientHeight)
+                ? state.view.container : document.scrollingElement;
+            const section = node.closest(".sl-row, .sl-hero") || node;
+            const target = section.getBoundingClientRect().top - top;
+            scroller.scrollBy({ top: target });
+        }
+        if (node.closest(".sl-hero")) {
+            pauseHero("tv");
+        } else {
+            resumeHero("tv");
+        }
+    }
+
+    function tvKeydown(event) {
+        if (!document.querySelector(".sl-root") && !document.querySelector(".sl-dialog")) {
+            return; // Jellyfin's own pages: its TV layout handles them.
+        }
+        const active = document.activeElement;
+        const typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+        const map = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Left: "left", Right: "right", Up: "up", Down: "down" };
+        const code = event.keyCode || event.which;
+        const direction = map[event.key] || { 37: "left", 38: "up", 39: "right", 40: "down" }[code];
+        if (direction) {
+            if (typing && (direction === "left" || direction === "right")) {
+                return;
+            }
+            if (tvMove(direction)) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            return;
+        }
+        if ((event.key === "Enter" || code === 13) && active && active.matches && active.matches("[tabindex]:not(a):not(button)")) {
+            event.preventDefault();
+            event.stopPropagation();
+            active.click();
+            return;
+        }
+        if (!typing && (TV_BACK_KEYS.has(event.key) || TV_BACK_CODES.has(code))) {
+            const dialog = document.querySelector(".sl-dialog");
+            if (dialog) {
+                const close = dialog.querySelector(".sl-dialog-close, [data-close], button[aria-label*='Close' i]");
+                if (close) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    close.click();
+                }
+            }
+            // Otherwise Jellyfin's own back handling goes back a page.
+        }
+    }
+
+    function initTv() {
+        if (!detectTv() || IN_PHONE_PREVIEW) {
+            return;
+        }
+        document.documentElement.classList.add("sl-tv");
+        // Jellyfin's own TV layout (its pages, player and arrow navigation), unless someone
+        // picked a layout in Jellyfin's display settings.
+        try {
+            if (!window.localStorage.getItem("layout")) {
+                window.localStorage.setItem("layout", "tv");
+                if (!document.documentElement.classList.contains("layout-tv")) {
+                    window.location.reload();
+                    return;
+                }
+            }
+        } catch (e) {
+            // No storage: Streamline's own navigation still works.
+        }
+        window.addEventListener("keydown", tvKeydown, true);
+        // Something focused from the start, so the first arrow press shows where you are.
+        const focusFirst = () => {
+            if (!document.activeElement || document.activeElement === document.body) {
+                const first = document.querySelector(".sl-root .sl-hero a[href], .sl-root .sl-hero button, .sl-root .sl-card");
+                if (first) {
+                    tvFocus(first);
+                }
+            }
+        };
+        window.addEventListener("hashchange", () => window.setTimeout(focusFirst, 400));
+        window.setTimeout(focusFirst, 1500);
+    }
+
     function initialize() {
+        initTv();
         if (IN_PHONE_PREVIEW) {
             forcePhoneLayout();
         }
