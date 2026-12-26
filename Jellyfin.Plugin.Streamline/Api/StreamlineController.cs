@@ -33,6 +33,7 @@ public sealed class StreamlineController : ControllerBase
     private readonly IdentityService _identity;
     private readonly SeerrService _seerr;
     private readonly ComingSoonService _comingSoon;
+    private readonly BingeService _binge;
     private readonly TrailerOverrides _trailerOverrides;
     private readonly SeasonTrailerService _seasonTrailers;
     private readonly CollectionService _collections;
@@ -58,6 +59,7 @@ public sealed class StreamlineController : ControllerBase
     /// <param name="seasonTrailers">Trailers per season.</param>
     /// <param name="continueWatching">Titles taken out of Continue Watching.</param>
     /// <param name="requests">Requesting through Seerr from search.</param>
+    /// <param name="binge">The Binge-Worthy row.</param>
     public StreamlineController(
         IUserManager userManager,
         ILibraryManager libraryManager,
@@ -73,8 +75,10 @@ public sealed class StreamlineController : ControllerBase
         TrailerOverrides trailerOverrides,
         SeasonTrailerService seasonTrailers,
         ContinueWatchingService continueWatching,
-        RequestService requests)
+        RequestService requests,
+        BingeService binge)
     {
+        _binge = binge;
         _requests = requests;
         _continueWatching = continueWatching;
         _trailerOverrides = trailerOverrides;
@@ -398,6 +402,18 @@ public sealed class StreamlineController : ControllerBase
     {
         var user = CurrentUser();
         return user is null ? Unauthorized() : Ok(_comingSoon.Get(user));
+    }
+
+    /// <summary>
+    /// Gets the Binge-Worthy row: shows here that are popular out in the world right now, with
+    /// a highlight and how long they take (cut down to what the user can see).
+    /// </summary>
+    [HttpGet("Binge")]
+    [Authorize]
+    public ActionResult<IReadOnlyList<BingeItem>> GetBinge()
+    {
+        var user = CurrentUser();
+        return user is null ? Unauthorized() : Ok(_binge.Get(user));
     }
 
     /// <summary>

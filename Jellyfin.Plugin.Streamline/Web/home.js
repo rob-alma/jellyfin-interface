@@ -1397,6 +1397,58 @@
         return card;
     }
 
+    // How big a binge is, in words.
+    function bingeSize(minutes) {
+        const hours = minutes / 60;
+        if (hours <= 6) {
+            return "One sitting";
+        }
+        if (hours <= 15) {
+            return "A weekend binge";
+        }
+        if (hours <= 40) {
+            return "A week or two of evenings";
+        }
+        if (hours <= 100) {
+            return "A big commitment";
+        }
+        return "A long-haul binge";
+    }
+
+    function bingeHours(minutes) {
+        if (minutes < 90) {
+            return `${minutes} min`;
+        }
+        const hours = minutes / 60;
+        return `${hours < 10 ? Math.round(hours * 2) / 2 : Math.round(hours)} hours`;
+    }
+
+    // A Binge-Worthy card: the show's usual card, with the time it takes and a short highlight
+    // under it.
+    function buildBingeCard(entry, row) {
+        const card = buildCard(entry.item, row, 0);
+        card.classList.add("sl-card--binge");
+        const seasons = entry.Seasons === 1 ? "1 season" : `${entry.Seasons} seasons`;
+        const time = el("div", "sl-binge-time");
+        time.appendChild(icon("schedule"));
+        time.appendChild(el("span", null, `${bingeHours(entry.Minutes)} \u00b7 ${seasons} \u00b7 ${entry.Episodes} episodes`));
+        const info = el("div", "sl-binge-info");
+        if (entry.forYou) {
+            const tag = el("div", "sl-binge-foryou");
+            tag.appendChild(icon("auto_awesome"));
+            tag.appendChild(el("span", null, "Picked for you"));
+            info.appendChild(tag);
+        }
+        info.appendChild(time);
+        info.appendChild(el("div", "sl-binge-size", bingeSize(entry.Minutes) + (entry.Ended ? " \u00b7 complete" : " \u00b7 still running")));
+        if (entry.Highlight) {
+            info.appendChild(el("p", "sl-binge-text", entry.Highlight));
+        }
+        card.appendChild(info);
+        card.setAttribute("aria-label", `${entry.Title}, ${bingeHours(entry.Minutes)}, ${seasons}`);
+        return card;
+    }
+
     // + and heart on a Coming Soon card: the show's.
     function comingActions(entry) {
         const actions = el("div", "sl-coming-actions");
@@ -1511,6 +1563,46 @@
             return [{ key: "coming", title: "Coming Soon", items, layout: "landscape", cardBuilder: buildComingCard }];
         },
 
+        // Shows that are popular out in the world right now (not just here), with a highlight
+        // and how long they take; the ones that fit the person's recommendations first. Only
+        // what they haven't started yet.
+        async binge(scope) {
+            if (!state.config.HasSeerr || !scope.types.split(",").includes("Series")) {
+                return [];
+            }
+            const [entries, recommended] = await Promise.all([
+                getJson("Streamline/Binge").then((all) => all || []).catch(() => []),
+                loadRecommendedIds(scope).catch(() => [])
+            ]);
+            // What also fits the person's own recommendations goes first (in that order), then
+            // the rest by how popular it is.
+            const recRank = new Map(normalizeIds(recommended).map((id, index) => [id, index]));
+            entries.forEach((entry, index) => {
+                const rank = recRank.get(normalizeIds([entry.ItemId])[0]);
+                entry.forYou = rank !== undefined;
+                entry.order = entry.forYou ? rank : 100000 + index;
+            });
+            entries.sort((a, b) => a.order - b.order);
+            const ids = entries.map((entry) => entry.ItemId);
+            const byId = new Map();
+            for (let i = 0; i < ids.length; i += 50) {
+                (await itemsByIds(ids.slice(i, i + 50)).catch(() => [])).forEach((item) => byId.set(normalizeIds([item.Id])[0], item));
+            }
+            const items = entries
+                .map((entry) => Object.assign({}, entry, { item: byId.get(normalizeIds([entry.ItemId])[0]) }))
+                .filter((entry) => {
+                    const data = entry.item && entry.item.UserData;
+                    return entry.item && !(data && (data.Played || data.PlayedPercentage > 0));
+                })
+                .slice(0, limit());
+            if (items.length < 3) {
+                return [];
+            }
+            const row = { key: "binge", title: "Binge-Worthy Right Now", items, layout: "landscape", wide: true };
+            row.cardBuilder = (entry) => buildBingeCard(entry, row);
+            return [row];
+        },
+
         async mylist(scope) {
             const items = (await watchlistItems(scope)).slice(0, limit());
             return [{ key: "mylist", title: "Watch List", items, layout: "landscape", seeAll: browseHref(scope, { sl: "mylist" }) }];
@@ -1592,6 +1684,7 @@
             return [
                 slot("continue", 0),
                 slot("recommended", STABLE_ROW_TTL_MS),
+                slot("binge", STABLE_ROW_TTL_MS),
                 slot("newest", STABLE_ROW_TTL_MS),
                 slot("comingSoon", STABLE_ROW_TTL_MS),
                 slot("mylist", 0),
@@ -1605,6 +1698,7 @@
             slot("favorites", 0),
             slot("comingSoon", STABLE_ROW_TTL_MS),
             slot("recommended", STABLE_ROW_TTL_MS),
+            slot("binge", STABLE_ROW_TTL_MS),
             slot("acclaimed", STABLE_ROW_TTL_MS),
             slot("genres", STABLE_ROW_TTL_MS),
             ...SUBGENRES.filter((def) => !(def === ANIME && scope.types === "Series")).map((def) => ({ key: `${scope.key}:subrow:${def.name}`, ttl: STABLE_ROW_TTL_MS, lazy: true, load: () => subgenreRow(scope, def) })),
@@ -1808,7 +1902,7 @@
         if (row.layout === "poster") {
             return "poster";
         }
-        return COMPACT_QUERY.matches && row.action !== "play" ? "poster" : "landscape";
+        return COMPACT_QUERY.matches && row.action !== "play" && !row.wide ? "poster" : "landscape";
     }
 
     // The last card in a row with a "see all" page: same size as the others, so it reads as

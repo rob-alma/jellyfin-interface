@@ -30,6 +30,7 @@
     <EmbeddedResource Include="Web\home.js" />
     <EmbeddedResource Include="Web\home.css" />
     <EmbeddedResource Include="Web\early.js" />
+    <EmbeddedResource Include="Web\binge-highlights.json" />
   </ItemGroup>
 
 </Project>

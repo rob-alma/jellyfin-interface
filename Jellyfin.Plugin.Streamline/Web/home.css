@@ -863,6 +863,83 @@ html.sl-route .skinHeader .headerTabs {
     text-overflow: ellipsis;
 }
 
+/* ---- Binge-Worthy: wider cards with time and a highlight under them -------------------- */
+
+.sl-row[data-row="binge"] {
+    --sl-binge-n: 4;
+}
+
+@media (max-width: 1399px) { .sl-row[data-row="binge"] { --sl-binge-n: 3.4; } }
+@media (max-width: 1099px) { .sl-row[data-row="binge"] { --sl-binge-n: 2.6; } }
+@media (max-width: 799px) { .sl-row[data-row="binge"] { --sl-binge-n: 2.2; } }
+@media (max-width: 640px) { .sl-row[data-row="binge"] { --sl-binge-n: 1.25; } }
+
+.sl-row[data-row="binge"] .sl-card--landscape {
+    width: calc((100% - (var(--sl-binge-n) - 1) * var(--sl-gap)) / var(--sl-binge-n));
+}
+
+.sl-binge-info {
+    padding: 0.6em 0.15em 0;
+    white-space: normal;
+}
+
+.sl-binge-foryou {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    margin-bottom: 0.4em;
+    padding: 0.15em 0.55em;
+    border-radius: 999px;
+    background: var(--sl-accent);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.sl-binge-foryou .material-icons {
+    font-size: 1.1em;
+}
+
+.sl-binge-time {
+    display: flex;
+    align-items: center;
+    gap: 0.35em;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--sl-text);
+}
+
+.sl-binge-time .material-icons {
+    font-size: 1.05em;
+    color: var(--sl-accent);
+}
+
+.sl-binge-size {
+    margin-top: 0.15em;
+    font-size: 0.78rem;
+    color: var(--sl-accent);
+    filter: brightness(1.35);
+}
+
+.sl-binge-text {
+    margin: 0.45em 0 0;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: var(--sl-text-dim);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+}
+
+@media (max-width: 640px) {
+    .sl-binge-text {
+        font-size: 0.8rem;
+        -webkit-line-clamp: 4;
+    }
+}
+
 /* ---- Hover preview ---------------------------------------------------------------------- */
 
 .sl-preview {
