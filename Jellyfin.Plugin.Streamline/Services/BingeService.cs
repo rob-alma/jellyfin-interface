@@ -23,7 +23,7 @@ namespace Jellyfin.Plugin.Streamline.Services;
 
 /// <summary>
 /// Also the "Hidden Gems" row: well rated shows (up to 50 hours) and movies that fewer people
-/// know, from TMDb's lists with a capped number of votes.
+/// know, from TMDb's lists with a capped number of votes; anime by AniList (see AniListService).
 /// The "Binge-Worthy" row: shows on the server that are popular right now out in the world
 /// (TMDb's popular and trending lists, via Seerr, so not what's watched here) and well rated,
 /// each with a short highlight and how much time it takes to watch everything that's here.
@@ -58,6 +58,15 @@ public sealed class BingeService
     private const int SeriesMinVotes = 1000;
     private const int SeriesMaxLookups = 250;
 
+    // Anime go by AniList instead (TMDb's vote counts say little for anime: Your Lie in April has
+    // 1200 there, 630,000 people have it on AniList). 200,000+ people and a 78+ score: well known
+    // and loved, Binge-Worthy. Fewer people (not so few that the score means little) and 80+:
+    // a Hidden Gem, but not a sequel.
+    private const int AnimeKnownMembers = 200_000;
+    private const int AnimeGemMinMembers = 8_000;
+    private const int AnimeMinScore = 78;
+    private const int AnimeGemMinScore = 80;
+
     // TMDb's "anime" keyword, with the animation genre: the anime lists.
     private const string AnimeFilter = "genre=16&keywords=210024";
     private static readonly TimeSpan RebuildEvery = TimeSpan.FromHours(12);
@@ -68,6 +77,7 @@ public sealed class BingeService
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
+    private readonly AniListService _aniList;
     private readonly ILogger<BingeService> _logger;
     private readonly ConcurrentDictionary<Guid, (DateTime At, HashSet<Guid> Ids)> _visible = new();
     private readonly SemaphoreSlim _buildLock = new(1, 1);
@@ -81,11 +91,13 @@ public sealed class BingeService
     /// </summary>
     /// <param name="httpClientFactory">HTTP client factory.</param>
     /// <param name="libraryManager">Jellyfin's library manager.</param>
+    /// <param name="aniList">AniList lookups for anime.</param>
     /// <param name="logger">Logger.</param>
-    public BingeService(IHttpClientFactory httpClientFactory, ILibraryManager libraryManager, ILogger<BingeService> logger)
+    public BingeService(IHttpClientFactory httpClientFactory, ILibraryManager libraryManager, AniListService aniList, ILogger<BingeService> logger)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
+        _aniList = aniList;
         _logger = logger;
         _highlights = new Lazy<Dictionary<string, string>>(LoadHighlights);
         _libraryManager.ItemAdded += OnItemAdded;
@@ -179,29 +191,62 @@ public sealed class BingeService
 
             // Every show here by TMDb id (a show can be in two libraries: both are kept, the
             // page gets the one the person can see).
-            var shows = _libraryManager.GetItemList(new InternalItemsQuery
+            var all = _libraryManager.GetItemList(new InternalItemsQuery
             {
                 IncludeItemTypes = [BaseItemKind.Series],
                 Recursive = true,
                 DtoOptions = new DtoOptions(false) { Fields = [MediaBrowser.Model.Querying.ItemFields.ProviderIds] }
             }).OfType<Series>()
                 .Select(series => (Series: series, Tmdb: series.GetProviderId(MetadataProvider.Tmdb)))
-                .Where(entry => !string.IsNullOrEmpty(entry.Tmdb) && (popular.ContainsKey(entry.Tmdb!) || gemShows.ContainsKey(entry.Tmdb!)))
+                .Where(entry => !string.IsNullOrEmpty(entry.Tmdb))
                 .ToList();
 
+            // Anime by AniList: how many people know it decides Binge-Worthy or Hidden Gem.
+            var anime = await _aniList.GetAsync(
+                all.Where(entry => IsAnime(entry.Series))
+                    .GroupBy(entry => entry.Tmdb!)
+                    .Select(group => (
+                        group.Key,
+                        (IReadOnlyList<string>)new[] { group.First().Series.OriginalTitle, group.First().Series.Name }.Where(title => !string.IsNullOrWhiteSpace(title)).ToList(),
+                        group.First().Series.PremiereDate?.Year ?? group.First().Series.ProductionYear)),
+                cancellationToken).ConfigureAwait(false);
+            var animeRank = anime.OrderByDescending(pair => pair.Value.Members)
+                .Select((pair, index) => (pair.Key, index))
+                .ToDictionary(pair => pair.Key, pair => 200 + pair.index);
+
+            var shows = all.Where(entry => popular.ContainsKey(entry.Tmdb!) || gemShows.ContainsKey(entry.Tmdb!) || anime.ContainsKey(entry.Tmdb!)).ToList();
             var items = new List<BingeItem>();
             var gems = new List<BingeItem>();
             foreach (var (series, tmdb) in shows)
             {
-                var isPopular = popular.TryGetValue(tmdb!, out var info);
-                if (!isPopular)
+                bool isPopular;
+                Candidate info;
+                if (anime.TryGetValue(tmdb!, out var animeInfo))
                 {
-                    info = gemShows[tmdb!];
-                }
+                    // Known and loved: Binge-Worthy; loved by fewer: a gem; otherwise neither.
+                    isPopular = animeInfo.Members >= AnimeKnownMembers && animeInfo.Score >= AnimeMinScore;
+                    if (!isPopular && (animeInfo.Members < AnimeGemMinMembers || animeInfo.Members >= AnimeKnownMembers || animeInfo.Score < AnimeGemMinScore || animeInfo.Sequel))
+                    {
+                        continue;
+                    }
 
-                if ((series.CommunityRating ?? info.Rating) < (isPopular ? MinRating : GemMinRating))
+                    var tmdbInfo = popular.TryGetValue(tmdb!, out var p) ? p : gemShows.TryGetValue(tmdb!, out var g) ? g : default;
+                    info = new Candidate(animeRank[tmdb!], animeInfo.Score / 10.0, tmdbInfo.Votes);
+                }
+                else
                 {
-                    continue;
+                    // Anime AniList doesn't know: only Binge-Worthy by TMDb, never a gem (TMDb's
+                    // low anime vote counts would let well-known ones through).
+                    isPopular = popular.TryGetValue(tmdb!, out info);
+                    if (!isPopular && (IsAnime(series) || !gemShows.TryGetValue(tmdb!, out info)))
+                    {
+                        continue;
+                    }
+
+                    if ((series.CommunityRating ?? info.Rating) < (isPopular ? MinRating : GemMinRating))
+                    {
+                        continue;
+                    }
                 }
 
                 var episodes = _libraryManager.GetItemList(new InternalItemsQuery
@@ -558,6 +603,13 @@ public sealed class BingeService
 
         return result.Trim();
     }
+
+    // Anime: tagged so by TMDb, or animation with a different original (Japanese) title.
+    private static bool IsAnime(Series series) =>
+        series.Genres.Contains("Anime", StringComparer.OrdinalIgnoreCase)
+        || (series.Genres.Contains("Animation", StringComparer.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(series.OriginalTitle)
+            && !string.Equals(series.OriginalTitle, series.Name, StringComparison.OrdinalIgnoreCase));
 
     private Dictionary<string, string> LoadHighlights()
     {

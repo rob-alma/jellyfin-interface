@@ -150,6 +150,11 @@ pages) with a streamlined, cinematic layout, in the style of the big streaming s
   discover via Seerr: shows 7.4+ with 50-1500 votes and up to 50 hours here, movies 7.2+ with 150-3000 votes; anything
   in the popular lists is left out). Home mixes in a movie after every three shows. Highlights from the same JSON
   (movies as `movie:<tmdb id>`). Built together with Binge-Worthy.
+- **Anime** (series tagged Anime, or Animation with a different original title) go by AniList instead of TMDb votes,
+  which say little for anime: 200,000+ people with it on their list and a score of 78+ is Binge-Worthy; 8,000-200,000
+  people, 80+ and not a sequel is a Hidden Gem; anything else is neither. Anime AniList doesn't find are never gems.
+  Looked up by title and year on `graphql.anilist.co` (one request every 2.5 s), cached a week in the plugin's data
+  folder (`anilist.json`); the first build after an update takes a while for a big anime library.
 - **Movie marathons** (in Binge-Worthy on Home, every fourth card; alone on the Movies page): TMDb movie series with
   2+ movies here, 7.2+ average and 1000+ votes per movie (Seerr `collection/{id}`). The card opens the first movie the
   viewer hasn't seen and goes once all are seen. Highlights as `collection:<tmdb collection id>`.

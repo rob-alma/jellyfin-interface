@@ -22,6 +22,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SeasonTrailerService>();
         serviceCollection.AddSingleton<IdentityService>();
         serviceCollection.AddSingleton<ComingSoonService>();
+        serviceCollection.AddSingleton<AniListService>();
         serviceCollection.AddSingleton<BingeService>();
         serviceCollection.AddSingleton<CollectionService>();
         serviceCollection.AddSingleton<ContinueWatchingService>();
