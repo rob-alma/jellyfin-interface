@@ -13,6 +13,7 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
@@ -21,6 +22,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Streamline.Services;
 
 /// <summary>
+/// Also the "Hidden Gems" row: well rated shows (up to 50 hours) and movies that fewer people
+/// know, from TMDb's lists with a capped number of votes.
 /// The "Binge-Worthy" row: shows on the server that are popular right now out in the world
 /// (TMDb's popular and trending lists, via Seerr, so not what's watched here) and well rated,
 /// each with a short highlight and how much time it takes to watch everything that's here.
@@ -29,11 +32,27 @@ namespace Jellyfin.Plugin.Streamline.Services;
 /// </summary>
 public sealed class BingeService
 {
-    private const int PopularPages = 15;
+    private const int PopularPages = 25;
     private const int TrendingPages = 5;
-    private const int MinEpisodes = 6;
+    private const int AnimePages = 5;
+    private const int MinEpisodes = 3;
     private const double MinRating = 7.4;
     private const int MinVotes = 150;
+
+    // Hidden Gems: well rated, but known by fewer people (a capped number of TMDb votes), and
+    // short enough to finish: shows up to 50 hours.
+    private const int GemPages = 25;
+    private const int GemAnimePages = 8;
+    private const double GemMinRating = 7.4;
+    private const int GemShowMinVotes = 50;
+    private const int GemShowMaxVotes = 1500;
+    private const double GemMovieMinRating = 7.2;
+    private const int GemMovieMinVotes = 150;
+    private const int GemMovieMaxVotes = 3000;
+    private const int GemMaxMinutes = 50 * 60;
+
+    // TMDb's "anime" keyword, with the animation genre: the anime lists.
+    private const string AnimeFilter = "genre=16&keywords=210024";
     private static readonly TimeSpan RebuildEvery = TimeSpan.FromHours(12);
     private static readonly TimeSpan VisibleLifetime = TimeSpan.FromMinutes(15);
 
@@ -47,6 +66,7 @@ public sealed class BingeService
     private readonly SemaphoreSlim _buildLock = new(1, 1);
     private readonly Lazy<Dictionary<string, string>> _highlights;
     private (DateTime At, List<BingeItem> Items) _list = (DateTime.MinValue, []);
+    private List<BingeItem> _gems = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BingeService"/> class.
@@ -72,7 +92,15 @@ public sealed class BingeService
     /// Gets the row for this user, most popular first. Never waits for Seerr.
     /// </summary>
     /// <param name="user">The user.</param>
-    public IReadOnlyList<BingeItem> Get(User user)
+    public IReadOnlyList<BingeItem> Get(User user) => Visible(user, _list.Items);
+
+    /// <summary>
+    /// Gets the Hidden Gems row for this user, best rated first. Never waits for Seerr.
+    /// </summary>
+    /// <param name="user">The user.</param>
+    public IReadOnlyList<BingeItem> GetGems(User user) => Visible(user, _gems);
+
+    private List<BingeItem> Visible(User user, List<BingeItem> list)
     {
         var config = Plugin.Instance!.Configuration;
         if (string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey))
@@ -80,7 +108,7 @@ public sealed class BingeService
             return [];
         }
 
-        var (at, items) = _list;
+        var at = _list.At;
         if (DateTime.UtcNow - at > RebuildEvery && _buildLock.CurrentCount > 0)
         {
             _ = Task.Run(() => RebuildAsync(CancellationToken.None));
@@ -88,9 +116,9 @@ public sealed class BingeService
 
         var visible = VisibleIds(user);
         var seen = new HashSet<string>();
-        return items
+        return list
             .Where(item => visible.Contains(Guid.Parse(item.ItemId)))
-            .Where(item => seen.Add(item.TmdbId))
+            .Where(item => seen.Add(item.ItemType + item.TmdbId))
             .ToList();
     }
 
@@ -115,6 +143,14 @@ public sealed class BingeService
                 return;
             }
 
+            // Hidden Gems leave out what's in the popular lists.
+            var gemShows = await GemsAsync("tv", cancellationToken).ConfigureAwait(false);
+            var gemMovies = await GemsAsync("movies", cancellationToken).ConfigureAwait(false);
+            foreach (var id in popular.Keys)
+            {
+                gemShows.Remove(id);
+            }
+
             // Every show here by TMDb id (a show can be in two libraries: both are kept, the
             // page gets the one the person can see).
             var shows = _libraryManager.GetItemList(new InternalItemsQuery
@@ -124,14 +160,20 @@ public sealed class BingeService
                 DtoOptions = new DtoOptions(false) { Fields = [MediaBrowser.Model.Querying.ItemFields.ProviderIds] }
             }).OfType<Series>()
                 .Select(series => (Series: series, Tmdb: series.GetProviderId(MetadataProvider.Tmdb)))
-                .Where(entry => !string.IsNullOrEmpty(entry.Tmdb) && popular.ContainsKey(entry.Tmdb!))
+                .Where(entry => !string.IsNullOrEmpty(entry.Tmdb) && (popular.ContainsKey(entry.Tmdb!) || gemShows.ContainsKey(entry.Tmdb!)))
                 .ToList();
 
             var items = new List<BingeItem>();
+            var gems = new List<BingeItem>();
             foreach (var (series, tmdb) in shows)
             {
-                var info = popular[tmdb!];
-                if ((series.CommunityRating ?? info.Rating) < MinRating)
+                var isPopular = popular.TryGetValue(tmdb!, out var info);
+                if (!isPopular)
+                {
+                    info = gemShows[tmdb!];
+                }
+
+                if ((series.CommunityRating ?? info.Rating) < (isPopular ? MinRating : GemMinRating))
                 {
                     continue;
                 }
@@ -146,7 +188,7 @@ public sealed class BingeService
                 }).OfType<Episode>()
                     .Where(episode => (episode.ParentIndexNumber ?? 1) > 0)
                     .ToList();
-                if (episodes.Count < MinEpisodes)
+                if (episodes.Count < (isPopular ? MinEpisodes : 1))
                 {
                     continue;
                 }
@@ -155,24 +197,72 @@ public sealed class BingeService
                 var known = episodes.Where(episode => episode.RunTimeTicks is > 0).Select(episode => episode.RunTimeTicks!.Value).ToList();
                 var average = known.Count > 0 ? known.Average() : TimeSpan.FromMinutes(45).Ticks;
                 var ticks = known.Sum() + ((episodes.Count - known.Count) * average);
+                var minutes = (int)Math.Round(TimeSpan.FromTicks((long)ticks).TotalMinutes);
+                if (!isPopular && minutes > GemMaxMinutes)
+                {
+                    continue;
+                }
 
-                items.Add(new BingeItem
+                (isPopular ? items : gems).Add(new BingeItem
                 {
                     ItemId = series.Id.ToString("N"),
+                    ItemType = "Series",
                     TmdbId = tmdb!,
                     Title = series.Name,
                     Highlight = HighlightFor(tmdb!, series.Overview),
-                    Minutes = (int)Math.Round(TimeSpan.FromTicks((long)ticks).TotalMinutes),
+                    Minutes = minutes,
                     Episodes = episodes.Count,
                     Seasons = episodes.Select(episode => episode.ParentIndexNumber ?? 1).Distinct().Count(),
                     Ended = series.Status == SeriesStatus.Ended,
-                    Rank = info.Rank
+                    Rank = info.Rank,
+                    Rating = Math.Round(info.Rating, 1),
+                    Votes = info.Votes,
+                    Year = series.ProductionYear,
+                    Libraries = LibrariesOf(series)
+                });
+            }
+
+            var movies = _libraryManager.GetItemList(new InternalItemsQuery
+            {
+                IncludeItemTypes = [BaseItemKind.Movie],
+                Recursive = true,
+                DtoOptions = new DtoOptions(false) { Fields = [MediaBrowser.Model.Querying.ItemFields.ProviderIds] }
+            }).OfType<Movie>();
+            foreach (var movie in movies)
+            {
+                var tmdb = movie.GetProviderId(MetadataProvider.Tmdb);
+                if (string.IsNullOrEmpty(tmdb) || !gemMovies.TryGetValue(tmdb, out var info)
+                    || (movie.CommunityRating ?? info.Rating) < GemMovieMinRating)
+                {
+                    continue;
+                }
+
+                gems.Add(new BingeItem
+                {
+                    ItemId = movie.Id.ToString("N"),
+                    ItemType = "Movie",
+                    TmdbId = tmdb,
+                    Title = movie.Name,
+                    Highlight = HighlightFor("movie:" + tmdb, movie.Overview),
+                    Minutes = (int)Math.Round(TimeSpan.FromTicks(movie.RunTimeTicks ?? 0).TotalMinutes),
+                    Ended = true,
+                    Rank = info.Rank,
+                    Rating = Math.Round(info.Rating, 1),
+                    Votes = info.Votes,
+                    Year = movie.ProductionYear,
+                    Libraries = LibrariesOf(movie)
                 });
             }
 
             // All of them: the page puts what fits each person's recommendations first.
+            _gems = gems.OrderByDescending(item => item.Rating).ThenBy(item => item.Rank).ToList();
             _list = (DateTime.UtcNow, items.OrderBy(item => item.Rank).ToList());
-            _logger.LogInformation("Binge-Worthy: {Count} shows from {Popular} popular ones.", items.Count, popular.Count);
+            _logger.LogInformation(
+                "Binge-Worthy: {Count} shows from {Popular} popular ones; Hidden Gems: {Gems} ({Movies} movies).",
+                items.Count,
+                popular.Count,
+                gems.Count,
+                gems.Count(item => item.ItemType == "Movie"));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -184,38 +274,12 @@ public sealed class BingeService
         }
     }
 
-    // TMDb's popular shows and this week's trending ones, best place first.
-    private async Task<Dictionary<string, (int Rank, double Rating)>> PopularAsync(CancellationToken cancellationToken)
+    // TMDb's popular shows and this week's trending ones, best place first; then the popular
+    // anime (behind the rest, so they don't crowd out everything else on Home).
+    private async Task<Dictionary<string, Candidate>> PopularAsync(CancellationToken cancellationToken)
     {
-        var result = new Dictionary<string, (int Rank, double Rating)>();
-        void Add(JsonElement show, int rank)
-        {
-            if (!show.TryGetProperty("id", out var idValue) || idValue.ValueKind != JsonValueKind.Number)
-            {
-                return;
-            }
-
-            if (show.TryGetProperty("mediaType", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() != "tv")
-            {
-                return;
-            }
-
-            var rating = show.TryGetProperty("voteAverage", out var vote) && vote.ValueKind == JsonValueKind.Number ? vote.GetDouble() : 0;
-            var votes = show.TryGetProperty("voteCount", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetInt32() : 0;
-            var genres = show.TryGetProperty("genreIds", out var ids) && ids.ValueKind == JsonValueKind.Array
-                ? ids.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.Number).Select(id => id.GetInt32()).ToList()
-                : [];
-            if (votes < MinVotes || genres.Any(SkipGenres.Contains))
-            {
-                return;
-            }
-
-            var id = idValue.GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (!result.TryGetValue(id, out var known) || known.Rank > rank)
-            {
-                result[id] = (rank, rating);
-            }
-        }
+        var result = new Dictionary<string, Candidate>();
+        void Add(JsonElement show, int rank) => AddCandidate(result, show, rank, "tv", MinVotes, int.MaxValue, 0);
 
         // Trending (this week) and popular are interleaved, so both kinds reach the front.
         for (var page = 1; page <= Math.Max(PopularPages, TrendingPages); page++)
@@ -230,7 +294,95 @@ public sealed class BingeService
             AddResults(popular, page, Add);
         }
 
+        for (var page = 1; page <= AnimePages; page++)
+        {
+            using var anime = await GetJsonAsync($"api/v1/discover/tv?page={page}&{AnimeFilter}&sortBy=popularity.desc", cancellationToken).ConfigureAwait(false);
+            AddResults(anime, page, (show, rank) => AddCandidate(result, show, rank + 200, "tv", MinVotes, int.MaxValue, 0));
+        }
+
         return result;
+    }
+
+    // Well rated but less known: the best rated first and the most popular of those, for shows
+    // ("tv") or movies ("movies"); plus the best rated anime.
+    private async Task<Dictionary<string, Candidate>> GemsAsync(string kind, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<string, Candidate>();
+        var movie = kind == "movies";
+        var (minVotes, maxVotes, minRating) = movie
+            ? (GemMovieMinVotes, GemMovieMaxVotes, GemMovieMinRating)
+            : (GemShowMinVotes, GemShowMaxVotes, GemMinRating);
+        var filter = $"voteCountGte={minVotes}&voteCountLte={maxVotes}&voteAverageGte={minRating.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var type = movie ? "movie" : "tv";
+        void Add(JsonElement item, int rank) => AddCandidate(result, item, rank, type, minVotes, maxVotes, minRating);
+
+        foreach (var sort in new[] { "vote_average.desc", "popularity.desc" })
+        {
+            for (var page = 1; page <= GemPages; page++)
+            {
+                using var json = await GetJsonAsync($"api/v1/discover/{kind}?page={page}&sortBy={sort}&{filter}", cancellationToken).ConfigureAwait(false);
+                if (json is null)
+                {
+                    break;
+                }
+
+                AddResults(json, page, Add);
+            }
+        }
+
+        if (!movie)
+        {
+            for (var page = 1; page <= GemAnimePages; page++)
+            {
+                using var json = await GetJsonAsync($"api/v1/discover/tv?page={page}&sortBy=vote_average.desc&{AnimeFilter}&{filter}", cancellationToken).ConfigureAwait(false);
+                AddResults(json, page, Add);
+            }
+        }
+
+        return result;
+    }
+
+    private static void AddCandidate(Dictionary<string, Candidate> result, JsonElement show, int rank, string type, int minVotes, int maxVotes, double minRating)
+    {
+        if (!show.TryGetProperty("id", out var idValue) || idValue.ValueKind != JsonValueKind.Number)
+        {
+            return;
+        }
+
+        if (show.TryGetProperty("mediaType", out var mediaType) && mediaType.ValueKind == JsonValueKind.String && mediaType.GetString() != type)
+        {
+            return;
+        }
+
+        var rating = show.TryGetProperty("voteAverage", out var vote) && vote.ValueKind == JsonValueKind.Number ? vote.GetDouble() : 0;
+        var votes = show.TryGetProperty("voteCount", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetInt32() : 0;
+        var genres = show.TryGetProperty("genreIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+            ? ids.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.Number).Select(id => id.GetInt32()).ToList()
+            : [];
+        if (votes < minVotes || votes > maxVotes || rating < minRating || genres.Any(SkipGenres.Contains))
+        {
+            return;
+        }
+
+        var id = idValue.GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!result.TryGetValue(id, out var known) || known.Rank > rank)
+        {
+            result[id] = new Candidate(rank, rating, votes);
+        }
+    }
+
+    // The libraries (as the Jellyfin ids the pages use) an item is in.
+    private List<string> LibrariesOf(BaseItem item)
+    {
+        try
+        {
+            return _libraryManager.GetCollectionFolders(item).Select(folder => folder.Id.ToString("N")).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Libraries of {Name} unknown.", item.Name);
+            return [];
+        }
     }
 
     private static void AddResults(JsonDocument? json, int page, Action<JsonElement, int> add)
@@ -309,7 +461,7 @@ public sealed class BingeService
 
         var ids = _libraryManager.GetItemIds(new InternalItemsQuery(user)
         {
-            IncludeItemTypes = [BaseItemKind.Series],
+            IncludeItemTypes = [BaseItemKind.Series, BaseItemKind.Movie],
             Recursive = true
         }).ToHashSet();
         _visible[user.Id] = (DateTime.UtcNow, ids);
@@ -337,6 +489,8 @@ public sealed class BingeService
         }
     }
 
+    private readonly record struct Candidate(int Rank, double Rating, int Votes);
+
     private sealed class BingeHighlight
     {
         public string Title { get; set; } = string.Empty;
@@ -352,6 +506,9 @@ public sealed class BingeItem
 {
     /// <summary>Gets or sets the show's Jellyfin item id.</summary>
     public string ItemId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the kind of item: Series or Movie.</summary>
+    public string ItemType { get; set; } = "Series";
 
     /// <summary>Gets or sets the TMDb id.</summary>
     public string TmdbId { get; set; } = string.Empty;
@@ -376,4 +533,16 @@ public sealed class BingeItem
 
     /// <summary>Gets or sets its place in TMDb's lists (lower is more popular).</summary>
     public int Rank { get; set; }
+
+    /// <summary>Gets or sets the TMDb rating.</summary>
+    public double Rating { get; set; }
+
+    /// <summary>Gets or sets the number of TMDb votes.</summary>
+    public int Votes { get; set; }
+
+    /// <summary>Gets or sets the year it came out.</summary>
+    public int? Year { get; set; }
+
+    /// <summary>Gets or sets the libraries it's in (Jellyfin ids, no dashes).</summary>
+    public List<string> Libraries { get; set; } = [];
 }

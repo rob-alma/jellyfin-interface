@@ -417,6 +417,18 @@ public sealed class StreamlineController : ControllerBase
     }
 
     /// <summary>
+    /// Gets the Hidden Gems row: well rated shows (up to 50 hours) and movies here that fewer
+    /// people know (cut down to what the user can see).
+    /// </summary>
+    [HttpGet("Gems")]
+    [Authorize]
+    public ActionResult<IReadOnlyList<BingeItem>> GetGems()
+    {
+        var user = CurrentUser();
+        return user is null ? Unauthorized() : Ok(_binge.GetGems(user));
+    }
+
+    /// <summary>
     /// Gets the collections the signed-in user can see (franchises across movies and shows,
     /// TMDb movie series, Jellyfin's own collections), each with its titles in release order.
     /// </summary>

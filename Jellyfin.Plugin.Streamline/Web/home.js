@@ -1412,7 +1412,10 @@
         if (hours <= 100) {
             return "A big commitment";
         }
-        return "A long-haul binge";
+        if (hours <= 250) {
+            return "A long-haul binge: 100+ hours";
+        }
+        return "An epic, months-long journey: 250+ hours";
     }
 
     function bingeHours(minutes) {
@@ -1447,6 +1450,92 @@
         card.appendChild(info);
         card.setAttribute("aria-label", `${entry.Title}, ${bingeHours(entry.Minutes)}, ${seasons}`);
         return card;
+    }
+
+    function movieLength(minutes) {
+        if (!minutes) {
+            return "Movie";
+        }
+        const hours = Math.floor(minutes / 60);
+        return hours ? `${hours}h ${String(minutes % 60).padStart(2, "0")}m` : `${minutes} min`;
+    }
+
+    // A Hidden Gems card: like Binge-Worthy, with the rating up front. Shows get their time,
+    // movies their length and year.
+    function buildGemCard(entry, row) {
+        const card = buildCard(entry.item, row, 0);
+        card.classList.add("sl-card--binge", "sl-card--gem");
+        const movie = entry.ItemType === "Movie";
+        const info = el("div", "sl-binge-info");
+        if (entry.forYou) {
+            const tag = el("div", "sl-binge-foryou");
+            tag.appendChild(icon("auto_awesome"));
+            tag.appendChild(el("span", null, "Picked for you"));
+            info.appendChild(tag);
+        }
+        const time = el("div", "sl-binge-time");
+        time.appendChild(icon("star"));
+        const rating = entry.Rating ? entry.Rating.toFixed(1) : "";
+        const seasons = entry.Seasons === 1 ? "1 season" : `${entry.Seasons} seasons`;
+        const facts = movie
+            ? [rating, movieLength(entry.Minutes), entry.Year].filter(Boolean)
+            : [rating, bingeHours(entry.Minutes), seasons, entry.Episodes === 1 ? "1 episode" : `${entry.Episodes} episodes`].filter(Boolean);
+        time.appendChild(el("span", null, facts.join(" \u00b7 ")));
+        info.appendChild(time);
+        info.appendChild(el("div", "sl-binge-size", movie
+            ? "A movie night"
+            : bingeSize(entry.Minutes) + (entry.Ended ? " \u00b7 complete" : " \u00b7 still running")));
+        if (entry.Highlight) {
+            info.appendChild(el("p", "sl-binge-text", entry.Highlight));
+        }
+        card.appendChild(info);
+        card.setAttribute("aria-label", `${entry.Title}, rated ${rating}, ${movie ? movieLength(entry.Minutes) : bingeHours(entry.Minutes)}`);
+        return card;
+    }
+
+    // Binge-Worthy and Hidden Gems: the server's list, cut down to this page's library and
+    // types, with the ones in the person's own recommendations first ("Picked for you"), and
+    // without what they already started or finished.
+    async function specialRowEntries(path, scope) {
+        const types = scope.types.split(",");
+        const library = scope.kind === "library" && scope.parentId ? normalizeIds([scope.parentId])[0] : null;
+        const [all, recommended] = await Promise.all([
+            getJson(path).then((list) => list || []).catch(() => []),
+            loadRecommendedIds(scope).catch(() => [])
+        ]);
+        const entries = all.filter((entry) => types.includes(entry.ItemType || "Series")
+            && (!library || !(entry.Libraries || []).length || normalizeIds(entry.Libraries).includes(library)));
+        const recRank = new Map(normalizeIds(recommended).map((id, index) => [id, index]));
+        entries.forEach((entry, index) => {
+            const rank = recRank.get(normalizeIds([entry.ItemId])[0]);
+            entry.forYou = rank !== undefined;
+            entry.order = entry.forYou ? rank : 100000 + index;
+        });
+        entries.sort((a, b) => a.order - b.order);
+        const ids = entries.map((entry) => entry.ItemId);
+        const byId = new Map();
+        for (let i = 0; i < ids.length; i += 50) {
+            (await itemsByIds(ids.slice(i, i + 50)).catch(() => [])).forEach((item) => byId.set(normalizeIds([item.Id])[0], item));
+        }
+        return entries
+            .map((entry) => Object.assign({}, entry, { item: byId.get(normalizeIds([entry.ItemId])[0]) }))
+            .filter((entry) => {
+                const data = entry.item && entry.item.UserData;
+                return entry.item && !(data && (data.Played || data.PlayedPercentage > 0));
+            });
+    }
+
+    // Mixes two lists: from `extra`, one after every `every` of `main` (keeping each one's order).
+    function sprinkle(main, extra, every) {
+        const result = [];
+        let next = 0;
+        main.forEach((entry, index) => {
+            result.push(entry);
+            if ((index + 1) % every === 0 && next < extra.length) {
+                result.push(extra[next++]);
+            }
+        });
+        return result.concat(extra.slice(next));
     }
 
     // + and heart on a Coming Soon card: the show's.
@@ -1570,36 +1659,40 @@
             if (!state.config.HasSeerr || !scope.types.split(",").includes("Series")) {
                 return [];
             }
-            const [entries, recommended] = await Promise.all([
-                getJson("Streamline/Binge").then((all) => all || []).catch(() => []),
-                loadRecommendedIds(scope).catch(() => [])
-            ]);
-            // What also fits the person's own recommendations goes first (in that order), then
-            // the rest by how popular it is.
-            const recRank = new Map(normalizeIds(recommended).map((id, index) => [id, index]));
-            entries.forEach((entry, index) => {
-                const rank = recRank.get(normalizeIds([entry.ItemId])[0]);
-                entry.forYou = rank !== undefined;
-                entry.order = entry.forYou ? rank : 100000 + index;
-            });
-            entries.sort((a, b) => a.order - b.order);
-            const ids = entries.map((entry) => entry.ItemId);
-            const byId = new Map();
-            for (let i = 0; i < ids.length; i += 50) {
-                (await itemsByIds(ids.slice(i, i + 50)).catch(() => [])).forEach((item) => byId.set(normalizeIds([item.Id])[0], item));
-            }
-            const items = entries
-                .map((entry) => Object.assign({}, entry, { item: byId.get(normalizeIds([entry.ItemId])[0]) }))
-                .filter((entry) => {
-                    const data = entry.item && entry.item.UserData;
-                    return entry.item && !(data && (data.Played || data.PlayedPercentage > 0));
-                })
-                .slice(0, limit());
+            const entries = await specialRowEntries("Streamline/Binge", scope);
+            // Picked-for-you first; after that big and smaller shows (up to 40 hours) take turns,
+            // so the row isn't only the long-runners.
+            const forYou = entries.filter((entry) => entry.forYou);
+            const rest = entries.filter((entry) => !entry.forYou);
+            const small = rest.filter((entry) => entry.Minutes <= 40 * 60);
+            const big = rest.filter((entry) => entry.Minutes > 40 * 60);
+            const items = forYou.concat(sprinkle(big, small, 1)).slice(0, limit());
             if (items.length < 3) {
                 return [];
             }
             const row = { key: "binge", title: "Binge-Worthy Right Now", items, layout: "landscape", wide: true };
             row.cardBuilder = (entry) => buildBingeCard(entry, row);
+            return [row];
+        },
+
+        // Well rated but less known: shows up to 50 hours, with a movie now and then (Home), or
+        // just this library's (Shows, Anime, Movies).
+        async gems(scope) {
+            if (!state.config.HasSeerr) {
+                return [];
+            }
+            const entries = await specialRowEntries("Streamline/Gems", scope);
+            const forYou = entries.filter((entry) => entry.forYou);
+            const rest = entries.filter((entry) => !entry.forYou);
+            const shows = rest.filter((entry) => entry.ItemType !== "Movie");
+            const movies = rest.filter((entry) => entry.ItemType === "Movie");
+            const mixed = shows.length && movies.length ? sprinkle(shows, movies, 3) : rest;
+            const items = forYou.concat(mixed).slice(0, limit());
+            if (items.length < 3) {
+                return [];
+            }
+            const row = { key: "gems", title: "Hidden Gems", items, layout: "landscape", wide: true };
+            row.cardBuilder = (entry) => buildGemCard(entry, row);
             return [row];
         },
 
@@ -1685,6 +1778,7 @@
                 slot("continue", 0),
                 slot("recommended", STABLE_ROW_TTL_MS),
                 slot("binge", STABLE_ROW_TTL_MS),
+                slot("gems", STABLE_ROW_TTL_MS),
                 slot("newest", STABLE_ROW_TTL_MS),
                 slot("comingSoon", STABLE_ROW_TTL_MS),
                 slot("mylist", 0),
@@ -1699,6 +1793,7 @@
             slot("comingSoon", STABLE_ROW_TTL_MS),
             slot("recommended", STABLE_ROW_TTL_MS),
             slot("binge", STABLE_ROW_TTL_MS),
+            slot("gems", STABLE_ROW_TTL_MS),
             slot("acclaimed", STABLE_ROW_TTL_MS),
             slot("genres", STABLE_ROW_TTL_MS),
             ...SUBGENRES.filter((def) => !(def === ANIME && scope.types === "Series")).map((def) => ({ key: `${scope.key}:subrow:${def.name}`, ttl: STABLE_ROW_TTL_MS, lazy: true, load: () => subgenreRow(scope, def) })),
@@ -2841,8 +2936,15 @@
         document.body.appendChild(bar);
 
         const views = await loadViews().catch(() => []);
-        const movies = views.find((view) => view.CollectionType === "movies");
-        const shows = views.find((view) => view.CollectionType === "tvshows");
+        // The main movie and show libraries, plus Anime when it's a library of its own (not the
+        // restricted ones; those are still in the menu at the top left).
+        const usable = views.filter((view) => !/restrict/i.test(view.Name || ""));
+        const isAnime = (view) => /anime/i.test(view.Name || "");
+        const movies = usable.find((view) => view.CollectionType === "movies" && !isAnime(view))
+            || views.find((view) => view.CollectionType === "movies");
+        const shows = usable.find((view) => view.CollectionType === "tvshows" && !isAnime(view))
+            || views.find((view) => view.CollectionType === "tvshows");
+        const anime = usable.find((view) => isAnime(view) && view !== shows && view !== movies);
         const tab = (key, label, iconName, go) => {
             const button = el("button", "sl-tab");
             button.type = "button";
@@ -2856,10 +2958,12 @@
             tab("home", "Home", "home", () => (visibleHomeTab() ? window.scrollTo({ top: 0, behavior: "smooth" }) : navigate("/home"))),
             movies && tab(movies.Id, "Movies", "movie", () => showDetails(movies)),
             shows && tab(shows.Id, "Shows", "tv", () => showDetails(shows)),
+            anime && tab(anime.Id, "Anime", "animation", () => showDetails(anime)),
             tab("mylist", "Watch List", "bookmark_border", () => navigate(browseHref(HOME_SCOPE, { sl: "mylist" }))),
             tab("favorites", "Favorites", "favorite_border", () => navigate(browseHref(HOME_SCOPE, { sl: "favorites", IsFavorite: "true" }))),
             tab("collections", "Collections", "video_library", () => navigate(collectionsHref()))
         ].filter(Boolean));
+        bar.classList.toggle("sl-tabbar--seven", bar.children.length > 6);
         updateNav();
     }
 

@@ -141,10 +141,15 @@ pages) with a streamlined, cinematic layout, in the style of the big streaming s
   (Movies and Shows are in the top bar). The person icon opens Settings and Sign out for everyone.
 - **Search** also matches genres and sub-genres by name or keyword ("musical", "superhero",
   "anime"), showing their tile and titles; "war movies" / "history shows" narrow to one type.
-- **Binge-Worthy Right Now** (Home, under Recommended; Shows page): shows on the server that are popular out in the
-  world right now (TMDb popular + trending via Seerr, rated 7.4+, no kids/news/reality/soap/talk), with the time
+- **Binge-Worthy Right Now** (Home, under Recommended; Shows and Anime pages, each only its own library): shows on the
+  server (3+ episodes) that are popular out in the world right now (TMDb popular + trending + popular anime via Seerr,
+  rated 7.4+, no kids/news/reality/soap/talk); big and smaller (up to 40 hours) shows take turns. With the time
   everything here takes and a short highlight (hand-written in `Web/binge-highlights.json` by TMDb id, else the first
   sentences of the summary). Shows that are also in the viewer's Recommended come first (Picked for you); titles they started or finished are left out. Rebuilt every 12 hours.
+- **Hidden Gems** (under Binge-Worthy on Home, Shows, Anime and Movies): well rated titles fewer people know (TMDb
+  discover via Seerr: shows 7.4+ with 50-1500 votes and up to 50 hours here, movies 7.2+ with 150-3000 votes; anything
+  in the popular lists is left out). Home mixes in a movie after every three shows. Highlights from the same JSON
+  (movies as `movie:<tmdb id>`). Built together with Binge-Worthy.
 - **Coming Soon**: episodes about to air, the same for everyone: the next episode of every show on the
   server airing within the month, only for a new show or a new season (its season started in the last
   90 days); requests aren't listed. Shows only, so not on the Movies page. A
@@ -198,6 +203,7 @@ The plugin adds a few endpoints under `/Streamline`:
 | `GET /Streamline/Trailers/{itemId}` | signed in | checked, ranked trailers for an item (its show's for seasons/episodes) |
 | `GET /Streamline/Admin/Issues`, `POST /Streamline/Admin/Issues/{itemId}/Done`, `POST /Streamline/Admin/SeerrTest` | admin | titles needing a manual fix, mark one handled; test and sync Seerr |
 | `GET /Streamline/Binge` | signed in | the Binge-Worthy row: popular shows here with highlight and watch time (cut to what the caller can see) |
+| `GET /Streamline/Gems` | signed in | the Hidden Gems row: well rated, less known shows (up to 50 h) and movies, with their libraries |
 | `GET /Streamline/ComingSoon` | signed in | the Coming Soon row (the same for everyone, cut to what the caller can see) |
 | `GET /Streamline/Collections` | signed in | the caller's collections, titles in release order |
 | `GET /Streamline/script`, `GET /Streamline/style` | none (loaded before sign-in) | the client script and stylesheet |

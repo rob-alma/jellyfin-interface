@@ -1,7 +1,7 @@
 ---
 name: "Streamline"
 guid: "d0c3935f-a1ab-430c-95ed-388ce83b1431"
-version: "0.23.0.0"
+version: "0.24.0.0"
 targetAbi: "10.11.0.0"
 framework: "net9.0"
 overview: "A streamlined, cinematic home screen"
@@ -17,6 +17,7 @@ artifacts:
 - "Jellyfin.Plugin.Streamline.dll"
 - "Newtonsoft.Json.dll"
 changelog: >
+  0.24.0: Hidden Gems: a new row on Home, Shows, Anime and Movies (under Binge-Worthy) with titles on the server that are well rated but known by fewer people (TMDb lists with a capped number of votes, via Seerr): shows up to 50 hours, with a movie in between on Home; Movies gets movies only. Each card has the rating, the time it takes and a short highlight; picked-for-you first, started or finished titles left out. Binge-Worthy also has shorter shows and miniseries now (3+ episodes, more of TMDb's list, popular anime too), big and smaller shows take turns in the row, and the size says 100+ hours (a long-haul binge) or 250+ hours (an epic, months-long journey). Both rows only show the page's own library, so anime stays on the Anime page and off Shows. Phone tab bar: Shows opens the Shows library (not Anime), and there's an Anime tab.
   0.23.0: Binge-Worthy Right Now: a new row on Home (under Recommended For You) and on Shows, with shows on the server that are popular out in the world at the moment (TMDb's popular and trending lists, via Seerr; not what's watched here) and well rated. Each card says how much time it takes (hours, seasons and episodes on the server, and in words: one sitting, a weekend binge, a big commitment...) and has a short highlight of why it's worth it. Shows that also fit your own Recommended For You come first, marked Picked for you; shows you already started or finished are left out. Worked out in the background twice a day.
   0.22.2: Continue Watching keeps up again: the next episode of a show you just finished is in the row, ordered by when you last watched (no longer behind every half-watched title, which could push it out of the row), and the row checks again shortly after you come back from the player and when you reopen the app.
   0.22.1: Play works again on phones and tablets: the Play buttons (banner, previews, Continue Watching) start the video in the tap itself, through Jellyfin's own player, instead of a detour via the server that mobile browsers refused to play with sound.
