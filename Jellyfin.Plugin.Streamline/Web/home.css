@@ -899,6 +899,18 @@ html.sl-route .skinHeader .headerTabs {
     letter-spacing: 0.02em;
 }
 
+/* Movie marathons: the series' name in the tag, cut off if it's long. */
+.sl-card--marathon .sl-binge-foryou {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.sl-card--marathon .sl-binge-foryou span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .sl-binge-foryou .material-icons {
     font-size: 1.1em;
 }

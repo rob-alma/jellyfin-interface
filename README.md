@@ -150,6 +150,11 @@ pages) with a streamlined, cinematic layout, in the style of the big streaming s
   discover via Seerr: shows 7.4+ with 50-1500 votes and up to 50 hours here, movies 7.2+ with 150-3000 votes; anything
   in the popular lists is left out). Home mixes in a movie after every three shows. Highlights from the same JSON
   (movies as `movie:<tmdb id>`). Built together with Binge-Worthy.
+- **Movie marathons** (in Binge-Worthy on Home, every fourth card; alone on the Movies page): TMDb movie series with
+  2+ movies here, 7.2+ average and 1000+ votes per movie (Seerr `collection/{id}`). The card opens the first movie the
+  viewer hasn't seen and goes once all are seen. Highlights as `collection:<tmdb collection id>`.
+- Both rows are rebuilt 20 minutes after new series, movies or episodes arrive (one rebuild per batch), besides every 12 hours.
+  Titles without a hand-written highlight get the first sentences of their summary.
 - **Coming Soon**: episodes about to air, the same for everyone: the next episode of every show on the
   server airing within the month, only for a new show or a new season (its season started in the last
   90 days); requests aren't listed. Shows only, so not on the Movies page. A

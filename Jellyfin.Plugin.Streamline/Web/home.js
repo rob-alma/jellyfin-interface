@@ -1429,6 +1429,9 @@
     // A Binge-Worthy card: the show's usual card, with the time it takes and a short highlight
     // under it.
     function buildBingeCard(entry, row) {
+        if (entry.ItemType === "Collection") {
+            return buildMarathonCard(entry, row);
+        }
         const card = buildCard(entry.item, row, 0);
         card.classList.add("sl-card--binge");
         const seasons = entry.Seasons === 1 ? "1 season" : `${entry.Seasons} seasons`;
@@ -1449,6 +1452,31 @@
         }
         card.appendChild(info);
         card.setAttribute("aria-label", `${entry.Title}, ${bingeHours(entry.Minutes)}, ${seasons}`);
+        return card;
+    }
+
+    // A movie series in Binge-Worthy: the card of the first movie still to watch, with the
+    // series' name, how many movies and how long together.
+    function buildMarathonCard(entry, row) {
+        const card = buildCard(entry.item, row, 0);
+        card.classList.add("sl-card--binge", "sl-card--marathon");
+        const info = el("div", "sl-binge-info");
+        const tag = el("div", "sl-binge-foryou");
+        tag.appendChild(icon(entry.forYou ? "auto_awesome" : "movie"));
+        tag.appendChild(el("span", null, `${entry.forYou ? "Picked for you: " : "Movie marathon: "}${entry.Title}`));
+        info.appendChild(tag);
+        const count = entry.movies.length;
+        const time = el("div", "sl-binge-time");
+        time.appendChild(icon("schedule"));
+        time.appendChild(el("span", null, `${bingeHours(entry.Minutes)} \u00b7 ${count} movies`));
+        info.appendChild(time);
+        const next = entry.seen ? `next: ${entry.item.Name}` : `starts with ${entry.item.Name}`;
+        info.appendChild(el("div", "sl-binge-size", `${bingeSize(entry.Minutes)} \u00b7 ${next}`));
+        if (entry.Highlight) {
+            info.appendChild(el("p", "sl-binge-text", entry.Highlight));
+        }
+        card.appendChild(info);
+        card.setAttribute("aria-label", `${entry.Title}, ${count} movies, ${bingeHours(entry.Minutes)}, ${next}`);
         return card;
     }
 
@@ -1503,7 +1531,8 @@
             getJson(path).then((list) => list || []).catch(() => []),
             loadRecommendedIds(scope).catch(() => [])
         ]);
-        const entries = all.filter((entry) => types.includes(entry.ItemType || "Series")
+        // Movie series count as movies.
+        const entries = all.filter((entry) => types.includes(entry.ItemType === "Collection" ? "Movie" : (entry.ItemType || "Series"))
             && (!library || !(entry.Libraries || []).length || normalizeIds(entry.Libraries).includes(library)));
         const recRank = new Map(normalizeIds(recommended).map((id, index) => [id, index]));
         entries.forEach((entry, index) => {
@@ -1512,17 +1541,24 @@
             entry.order = entry.forYou ? rank : 100000 + index;
         });
         entries.sort((a, b) => a.order - b.order);
-        const ids = entries.map((entry) => entry.ItemId);
+        const ids = Array.from(new Set(entries.flatMap((entry) => (entry.ItemIds && entry.ItemIds.length ? entry.ItemIds : [entry.ItemId]))));
         const byId = new Map();
         for (let i = 0; i < ids.length; i += 50) {
             (await itemsByIds(ids.slice(i, i + 50)).catch(() => [])).forEach((item) => byId.set(normalizeIds([item.Id])[0], item));
         }
+        const started = (item) => item.UserData && (item.UserData.Played || item.UserData.PlayedPercentage > 0);
         return entries
-            .map((entry) => Object.assign({}, entry, { item: byId.get(normalizeIds([entry.ItemId])[0]) }))
-            .filter((entry) => {
-                const data = entry.item && entry.item.UserData;
-                return entry.item && !(data && (data.Played || data.PlayedPercentage > 0));
-            });
+            .map((entry) => {
+                if (entry.ItemType !== "Collection") {
+                    return Object.assign({}, entry, { item: byId.get(normalizeIds([entry.ItemId])[0]) });
+                }
+                // A movie series: the movies this person can see; it opens on the first one
+                // they haven't seen, and goes once they've seen them all.
+                const movies = (entry.ItemIds || []).map((id) => byId.get(normalizeIds([id])[0])).filter(Boolean);
+                const next = movies.find((movie) => !(movie.UserData && movie.UserData.Played));
+                return Object.assign({}, entry, { movies, item: movies.length >= 2 ? next : null, seen: movies.filter((movie) => movie.UserData && movie.UserData.Played).length });
+            })
+            .filter((entry) => entry.item && (entry.ItemType === "Collection" || !started(entry.item)));
     }
 
     // Mixes two lists: from `extra`, one after every `every` of `main` (keeping each one's order).
@@ -1656,17 +1692,19 @@
         // and how long they take; the ones that fit the person's recommendations first. Only
         // what they haven't started yet.
         async binge(scope) {
-            if (!state.config.HasSeerr || !scope.types.split(",").includes("Series")) {
+            if (!state.config.HasSeerr) {
                 return [];
             }
             const entries = await specialRowEntries("Streamline/Binge", scope);
             // Picked-for-you first; after that big and smaller shows (up to 40 hours) take turns,
-            // so the row isn't only the long-runners.
+            // so the row isn't only the long-runners, with a movie marathon after every three.
             const forYou = entries.filter((entry) => entry.forYou);
-            const rest = entries.filter((entry) => !entry.forYou);
+            const rest = entries.filter((entry) => !entry.forYou && entry.ItemType !== "Collection");
+            const marathons = entries.filter((entry) => !entry.forYou && entry.ItemType === "Collection");
             const small = rest.filter((entry) => entry.Minutes <= 40 * 60);
             const big = rest.filter((entry) => entry.Minutes > 40 * 60);
-            const items = forYou.concat(sprinkle(big, small, 1)).slice(0, limit());
+            const shows = sprinkle(big, small, 1);
+            const items = forYou.concat(shows.length ? sprinkle(shows, marathons, 3) : marathons).slice(0, limit());
             if (items.length < 3) {
                 return [];
             }

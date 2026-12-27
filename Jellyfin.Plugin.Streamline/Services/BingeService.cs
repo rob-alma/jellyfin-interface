@@ -28,7 +28,7 @@ namespace Jellyfin.Plugin.Streamline.Services;
 /// (TMDb's popular and trending lists, via Seerr, so not what's watched here) and well rated,
 /// each with a short highlight and how much time it takes to watch everything that's here.
 /// The same list for everyone (cut down to what each person can see); the page puts the ones in
-/// the person's own recommendations first and leaves out what they already started or finished. Worked out in the background twice a day.
+/// the person's own recommendations first and leaves out what they already started or finished. Worked out in the background twice a day, and 20 minutes after new titles arrive.
 /// </summary>
 public sealed class BingeService
 {
@@ -51,6 +51,13 @@ public sealed class BingeService
     private const int GemMovieMaxVotes = 3000;
     private const int GemMaxMinutes = 50 * 60;
 
+    // Movie marathons in Binge-Worthy: a TMDb movie series with 2+ of its movies here, rated
+    // 7.2+ on average and well known (every one of them 1000+ votes).
+    private const int SeriesMinMovies = 2;
+    private const double SeriesMinRating = 7.2;
+    private const int SeriesMinVotes = 1000;
+    private const int SeriesMaxLookups = 250;
+
     // TMDb's "anime" keyword, with the animation genre: the anime lists.
     private const string AnimeFilter = "genre=16&keywords=210024";
     private static readonly TimeSpan RebuildEvery = TimeSpan.FromHours(12);
@@ -67,6 +74,7 @@ public sealed class BingeService
     private readonly Lazy<Dictionary<string, string>> _highlights;
     private (DateTime At, List<BingeItem> Items) _list = (DateTime.MinValue, []);
     private List<BingeItem> _gems = [];
+    private int _rebuildPending;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BingeService"/> class.
@@ -80,10 +88,28 @@ public sealed class BingeService
         _libraryManager = libraryManager;
         _logger = logger;
         _highlights = new Lazy<Dictionary<string, string>>(LoadHighlights);
+        _libraryManager.ItemAdded += OnItemAdded;
 
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+            await RebuildAsync(CancellationToken.None).ConfigureAwait(false);
+        });
+    }
+
+    // New shows, movies or episodes: worked out again 20 minutes later (once for a whole batch),
+    // so new titles join the rows when they fit, and shows' hours stay right.
+    private void OnItemAdded(object? sender, ItemChangeEventArgs e)
+    {
+        if (e.Item is not (Series or Movie or Episode) || Interlocked.Exchange(ref _rebuildPending, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMinutes(20)).ConfigureAwait(false);
+            Interlocked.Exchange(ref _rebuildPending, 0);
             await RebuildAsync(CancellationToken.None).ConfigureAwait(false);
         });
     }
@@ -254,12 +280,15 @@ public sealed class BingeService
                 });
             }
 
+            items.AddRange(await MovieSeriesAsync(cancellationToken).ConfigureAwait(false));
+
             // All of them: the page puts what fits each person's recommendations first.
             _gems = gems.OrderByDescending(item => item.Rating).ThenBy(item => item.Rank).ToList();
             _list = (DateTime.UtcNow, items.OrderBy(item => item.Rank).ToList());
             _logger.LogInformation(
-                "Binge-Worthy: {Count} shows from {Popular} popular ones; Hidden Gems: {Gems} ({Movies} movies).",
-                items.Count,
+                "Binge-Worthy: {Count} shows and {Series} movie series from {Popular} popular ones; Hidden Gems: {Gems} ({Movies} movies).",
+                items.Count(item => item.ItemType == "Series"),
+                items.Count(item => item.ItemType == "Collection"),
                 popular.Count,
                 gems.Count,
                 gems.Count(item => item.ItemType == "Movie"));
@@ -369,6 +398,104 @@ public sealed class BingeService
         {
             result[id] = new Candidate(rank, rating, votes);
         }
+    }
+
+    // Movie series here (TMDb collections with 2+ of their movies on the server) that are well
+    // rated and well known, as one Binge-Worthy entry each: its movies in release order, the
+    // time they take together, most voted (best known) first.
+    private async Task<List<BingeItem>> MovieSeriesAsync(CancellationToken cancellationToken)
+    {
+        var groups = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = [BaseItemKind.Movie],
+            Recursive = true,
+            DtoOptions = new DtoOptions(false) { Fields = [MediaBrowser.Model.Querying.ItemFields.ProviderIds] }
+        }).OfType<Movie>()
+            .Select(movie => (Movie: movie, Collection: movie.GetProviderId(MetadataProvider.TmdbCollection), Tmdb: movie.GetProviderId(MetadataProvider.Tmdb)))
+            .Where(entry => !string.IsNullOrEmpty(entry.Collection) && !string.IsNullOrEmpty(entry.Tmdb))
+            .GroupBy(entry => entry.Collection!)
+            .Where(group => group.Select(entry => entry.Tmdb).Distinct().Count() >= SeriesMinMovies)
+            .OrderByDescending(group => group.Count())
+            .Take(SeriesMaxLookups)
+            .ToList();
+
+        var result = new List<BingeItem>();
+        foreach (var group in groups)
+        {
+            using var json = await GetJsonAsync($"api/v1/collection/{group.Key}", cancellationToken).ConfigureAwait(false);
+            if (json is null || !json.RootElement.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var votes = new Dictionary<string, (double Rating, int Votes)>();
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (part.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number)
+                {
+                    votes[id.GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture)] = (
+                        part.TryGetProperty("voteAverage", out var average) && average.ValueKind == JsonValueKind.Number ? average.GetDouble() : 0,
+                        part.TryGetProperty("voteCount", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetInt32() : 0);
+                }
+            }
+
+            // One copy of each movie (the first found), in release order.
+            var movies = group.DistinctBy(entry => entry.Tmdb)
+                .Where(entry => votes.ContainsKey(entry.Tmdb!))
+                .OrderBy(entry => entry.Movie.PremiereDate ?? DateTime.MaxValue)
+                .ThenBy(entry => entry.Movie.ProductionYear ?? int.MaxValue)
+                .ToList();
+            if (movies.Count < SeriesMinMovies || movies.Any(entry => votes[entry.Tmdb!].Votes < SeriesMinVotes))
+            {
+                continue;
+            }
+
+            var rating = movies.Average(entry => votes[entry.Tmdb!].Rating);
+            if (rating < SeriesMinRating)
+            {
+                continue;
+            }
+
+            var name = json.RootElement.TryGetProperty("name", out var nameValue) && nameValue.ValueKind == JsonValueKind.String
+                ? CleanSeriesName(nameValue.GetString()!)
+                : movies[0].Movie.Name;
+            var overview = json.RootElement.TryGetProperty("overview", out var overviewValue) && overviewValue.ValueKind == JsonValueKind.String
+                ? overviewValue.GetString()
+                : null;
+            var first = movies[0].Movie;
+            result.Add(new BingeItem
+            {
+                ItemId = first.Id.ToString("N"),
+                ItemType = "Collection",
+                TmdbId = group.Key,
+                Title = name,
+                Highlight = HighlightFor("collection:" + group.Key, string.IsNullOrWhiteSpace(overview) ? first.Overview : overview),
+                Minutes = (int)Math.Round(movies.Sum(entry => TimeSpan.FromTicks(entry.Movie.RunTimeTicks ?? 0).TotalMinutes)),
+                Episodes = movies.Count,
+                Seasons = 1,
+                Ended = true,
+                Rank = -movies.Sum(entry => votes[entry.Tmdb!].Votes),
+                Rating = Math.Round(rating, 1),
+                Votes = movies.Sum(entry => votes[entry.Tmdb!].Votes),
+                Year = first.ProductionYear,
+                Libraries = LibrariesOf(first),
+                ItemIds = movies.Select(entry => entry.Movie.Id.ToString("N")).ToList()
+            });
+        }
+
+        return result.OrderBy(item => item.Rank).ToList();
+    }
+
+    // "The Lord of the Rings Collection" -> "The Lord of the Rings".
+    private static string CleanSeriesName(string name)
+    {
+        foreach (var suffix in new[] { " Collection", " Series" })
+        {
+            name = name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name[..^suffix.Length] : name;
+        }
+
+        var bracket = name.LastIndexOf(" (", StringComparison.Ordinal);
+        return (bracket > 0 && name.EndsWith(')') ? name[..bracket] : name).Trim();
     }
 
     // The libraries (as the Jellyfin ids the pages use) an item is in.
@@ -542,6 +669,9 @@ public sealed class BingeItem
 
     /// <summary>Gets or sets the year it came out.</summary>
     public int? Year { get; set; }
+
+    /// <summary>Gets or sets, for a movie series, its movies here in release order (Jellyfin ids).</summary>
+    public List<string> ItemIds { get; set; } = [];
 
     /// <summary>Gets or sets the libraries it's in (Jellyfin ids, no dashes).</summary>
     public List<string> Libraries { get; set; } = [];
