@@ -1,7 +1,7 @@
 ---
 name: "Streamline"
 guid: "d0c3935f-a1ab-430c-95ed-388ce83b1431"
-version: "0.26.0.0"
+version: "0.26.1.0"
 targetAbi: "10.11.0.0"
 framework: "net9.0"
 overview: "A streamlined, cinematic home screen"
@@ -17,6 +17,7 @@ artifacts:
 - "Jellyfin.Plugin.Streamline.dll"
 - "Newtonsoft.Json.dll"
 changelog: >
+  0.26.1: Coming Soon on a library's own page (Shows, Anime) only has shows from that library; Home still has everything. The Shows and Movies buttons (phone tab bar and the Browse tiles) go to the library with that name when there are more libraries of the same type.
   0.26.0: Anime in Hidden Gems and Binge-Worthy now go by AniList (how many people have a show on their list, and its score) instead of TMDb votes, which say little for anime. Well known and loved anime (200,000+ people, score 78+) are Binge-Worthy, including many short ones like Your Lie in April, Violet Evergarden, Horimiya and Death Parade; Hidden Gems are anime with a score of 80+ that fewer people know, like Link Click, Barakamon, Orb and Natsume's Book of Friends, without sequels. Highlights for the new titles.
   0.25.0: Movie marathons in Binge-Worthy: movie series with 2 or more of their movies here, well rated (7.2+ on average on TMDb) and well known (every movie 1000+ votes), like The Lord of the Rings, Harry Potter, Dune or the Spider-Verse films. One card per series with its name, how many movies and how long together, and a highlight; it opens the first movie you haven't seen (next: ...) and disappears once you've seen them all. On Home a marathon comes after every three shows; the Movies page gets Binge-Worthy with just the marathons. Hidden Gems and the movie series have hand-written highlights like Binge-Worthy. Both rows are worked out again 20 minutes after new shows, movies or episodes arrive, so new titles join them when they fit (still also twice a day).
   0.24.0: Hidden Gems: a new row on Home, Shows, Anime and Movies (under Binge-Worthy) with titles on the server that are well rated but known by fewer people (TMDb lists with a capped number of votes, via Seerr): shows up to 50 hours, with a movie in between on Home; Movies gets movies only. Each card has the rating, the time it takes and a short highlight; picked-for-you first, started or finished titles left out. Binge-Worthy also has shorter shows and miniseries now (3+ episodes, more of TMDb's list, popular anime too), big and smaller shows take turns in the row, and the size says 100+ hours (a long-haul binge) or 250+ hours (an epic, months-long journey). Both rows only show the page's own library, so anime stays on the Anime page and off Shows. Phone tab bar: Shows opens the Shows library (not Anime), and there's an Anime tab.

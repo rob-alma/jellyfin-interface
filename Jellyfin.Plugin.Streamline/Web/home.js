@@ -1521,19 +1521,25 @@
         return card;
     }
 
+    // Whether a title from one of the server's own lists belongs on this page: on a library's
+    // page only what's in that library (or when its library isn't known), on Home everything.
+    function inScopeLibrary(entry, scope) {
+        return scope.kind !== "library" || !scope.parentId || !(entry.Libraries || []).length
+            || normalizeIds(entry.Libraries).includes(normalizeIds([scope.parentId])[0]);
+    }
+
     // Binge-Worthy and Hidden Gems: the server's list, cut down to this page's library and
     // types, with the ones in the person's own recommendations first ("Picked for you"), and
     // without what they already started or finished.
     async function specialRowEntries(path, scope) {
         const types = scope.types.split(",");
-        const library = scope.kind === "library" && scope.parentId ? normalizeIds([scope.parentId])[0] : null;
         const [all, recommended] = await Promise.all([
             getJson(path).then((list) => list || []).catch(() => []),
             loadRecommendedIds(scope).catch(() => [])
         ]);
         // Movie series count as movies.
         const entries = all.filter((entry) => types.includes(entry.ItemType === "Collection" ? "Movie" : (entry.ItemType || "Series"))
-            && (!library || !(entry.Libraries || []).length || normalizeIds(entry.Libraries).includes(library)));
+            && inScopeLibrary(entry, scope));
         const recRank = new Map(normalizeIds(recommended).map((id, index) => [id, index]));
         entries.forEach((entry, index) => {
             const rank = recRank.get(normalizeIds([entry.ItemId])[0]);
@@ -1668,16 +1674,18 @@
             return [{ key: "new", title: "New on Jellyfin", items, layout: "landscape", seeAll: browseHref(scope, { sl: "new" }) }];
         },
 
-        // The same for everyone: episodes about to air. Shows only, so not on the Movies page.
+        // The same for everyone: episodes about to air. Shows only, so not on the Movies page; a
+        // library's own page (Shows, Anime) only has what's in that library.
         async comingSoon(scope) {
             if (!state.config.HasSeerr || !scope.types.split(",").includes("Series")) {
                 return [];
             }
             // The Watch List is loaded too, for the + buttons.
-            const [entries] = await Promise.all([
+            const [all] = await Promise.all([
                 getJson("Streamline/ComingSoon").then((all) => all || []).catch(() => []),
                 loadWatchlist().catch(() => [])
             ]);
+            const entries = all.filter((entry) => inScopeLibrary(entry, scope));
             // Their own state for the + and heart.
             const ids = Array.from(new Set(entries.map((entry) => entry.ItemId).filter(Boolean)));
             const byId = new Map();
@@ -2964,6 +2972,15 @@
         updateNav();
     }
 
+    // The main library of a type when there are more (say Shows, Anime and another one): the one
+    // simply called Shows or Movies, else the first that isn't anime or restricted.
+    function mainLibrary(views, type) {
+        const all = views.filter((view) => view.CollectionType === type);
+        return all.find((view) => /^((tv[ -]?)?(shows|series)|tv|movies|films)$/i.test((view.Name || "").trim()))
+            || all.find((view) => !/anime|restrict/i.test(view.Name || ""))
+            || all[0];
+    }
+
     // Phones: the top links don't fit, so the same places sit in a tab bar at the bottom.
     async function ensureTabBar() {
         if (document.querySelector(".sl-tabbar")) {
@@ -2974,15 +2991,11 @@
         document.body.appendChild(bar);
 
         const views = await loadViews().catch(() => []);
-        // The main movie and show libraries, plus Anime when it's a library of its own (not the
-        // restricted ones; those are still in the menu at the top left).
-        const usable = views.filter((view) => !/restrict/i.test(view.Name || ""));
-        const isAnime = (view) => /anime/i.test(view.Name || "");
-        const movies = usable.find((view) => view.CollectionType === "movies" && !isAnime(view))
-            || views.find((view) => view.CollectionType === "movies");
-        const shows = usable.find((view) => view.CollectionType === "tvshows" && !isAnime(view))
-            || views.find((view) => view.CollectionType === "tvshows");
-        const anime = usable.find((view) => isAnime(view) && view !== shows && view !== movies);
+        // The main movie and show libraries, plus Anime when it's a library of its own (other
+        // libraries are still in the menu at the top left).
+        const movies = mainLibrary(views, "movies");
+        const shows = mainLibrary(views, "tvshows");
+        const anime = views.find((view) => /anime/i.test(view.Name || "") && !/restrict/i.test(view.Name || "") && view !== shows && view !== movies);
         const tab = (key, label, iconName, go) => {
             const button = el("button", "sl-tab");
             button.type = "button";
@@ -3100,8 +3113,8 @@
 
         loadViews()
             .then(async (views) => {
-                const series = views.find((view) => view.CollectionType === "tvshows");
-                const movies = views.find((view) => view.CollectionType === "movies");
+                const series = mainLibrary(views, "tvshows");
+                const movies = mainLibrary(views, "movies");
                 let targets;
                 if (scope.kind === "home") {
                     // Two by two: the libraries, then the two ways to browse across them.

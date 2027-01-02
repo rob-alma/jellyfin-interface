@@ -187,7 +187,8 @@ public sealed class ComingSoonService
                 ItemId = entry.Series.Id.ToString("N"),
                 // The show's own page; not for a brand-new show, which has nothing to show yet.
                 Opens = !premiere,
-                TmdbId = "tv:" + entry.Tmdb
+                TmdbId = "tv:" + entry.Tmdb,
+                Libraries = _libraryManager.GetCollectionFolders(entry.Series).Select(folder => folder.Id.ToString("N")).ToList()
             });
         }).ConfigureAwait(false);
 
@@ -283,4 +284,7 @@ public sealed class ComingSoonItem
 
     /// <summary>Gets or sets "tv:id" for TMDb.</summary>
     public string? TmdbId { get; set; }
+
+    /// <summary>Gets or sets the libraries it's in (Jellyfin ids, no dashes).</summary>
+    public List<string> Libraries { get; set; } = [];
 }
